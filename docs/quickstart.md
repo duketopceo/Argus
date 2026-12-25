@@ -1,7 +1,7 @@
 # Quickstart and reference
 
-Only want pull request reviews? The two commands in the [README](../README.md#install)
-are enough. This page covers browser tests, a workflow written by hand, and every
+Only want pull request reviews? The command in the [README](../README.md#install)
+is enough. This page covers browser tests, a workflow written by hand, and every
 review option. Argus runs with your own OpenRouter key.
 
 This page describes `main`. Options listed under "Unreleased" in the
