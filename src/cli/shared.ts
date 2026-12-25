@@ -7,6 +7,7 @@ import { fetchPrMeta } from '../evidence/ci.js'
 import { runRules } from '../review/rules.js'
 import { resolveTrust } from '../trust.js'
 import { type ErrorCode, toCliError, errorJson, renderError, CliError } from '../ui/errors.js'
+import { type SplashTerminal } from '../ui/splash.js'
 import { type Styler } from '../ui/style.js'
 import { OpenRouterClient } from '../vision/openrouter.js'
 import { basename } from 'node:path'
@@ -36,6 +37,11 @@ export interface CliDeps {
   columns?: number
   /** Sleep step for the --keep-alive debug hold; injectable for tests. */
   sleep?: (ms: number) => Promise<void>
+  /**
+   * The terminal for the `init` splash. Defaults to `process` when `out` is
+   * not injected, and to none when it is.
+   */
+  terminal?: SplashTerminal
 }
 
 

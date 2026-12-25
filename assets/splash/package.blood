@@ -1,0 +1,8 @@
+Package {
+    name: "eyeball"
+    version: "0.1.0"
+    entry: "eyeball.main"
+    toolchain: "0.0.22"
+    ffi: .Some { value: Ffi { symbols: ["eyeball_frame"] } }
+    deps: [Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }]
+}

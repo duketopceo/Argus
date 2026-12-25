@@ -524,6 +524,21 @@ glance. Anything else is cut.
   glyph (half-lid for "running"), and removes the mark animation.
 - TUI: no animation except the spinner (A14c), and only while a child process
   runs. `ARGUS_NO_SPINNER=1` / non-TTY output prints line-based progress.
+- **One exception: the `init` splash.** Plain `argus-reviewer init` ends with
+  a full-screen eye (`src/ui/splash.ts`, drawn by `assets/splash/`). It may use
+  lashes, an almond outline, peacock colors and a light beam, and may draw at
+  30 frames per second. It is a picture of Argus the watcher, **not a mark**:
+  A1 stays the only product mark, and nothing from the splash may appear in an
+  icon, glyph, comment, report, desk screen or marketing lockup.
+  - It plays only in an interactive terminal of 60x20 or larger with 24-bit or
+    256 colors.
+    CI, pipes, `--json`, `NO_COLOR`, `--no-color`, `--no-splash`,
+    `ARGUS_NO_SPLASH=1` and `ARGUS_NO_SPINNER=1` go straight to the checklist.
+  - It plays only after a new config is written and the checklist is printed,
+    and leaves that checklist on screen. It never delays setup.
+  - Any key ends it, and every exit restores the terminal. Left alone it ends
+    in three seconds. Playing with the mouse extends it to at most 20 seconds.
+  - Its small eyes wake only for environment checks that passed.
 
 ### 6.6 Iconography rules
 
@@ -829,6 +844,7 @@ Suggested sequencing:
 | README media | Hero SVG/PNG ≤ 250 KB per theme; social.png ≤ 300 KB; demo MP4/WebM ≤ 2 MB each, GIF fallback ≤ 3 MB |
 | HTML report | ≤ 400 KB without screenshots; screenshots WebP q75, lazy-loaded, fixed aspect ratio |
 | TUI | Render ≤ 8 ms per frame; no full-screen clears after the first paint; at most 1 render per 100 ms (coalesced) |
+| `init` splash (§6.5) | ≤ 30 frames per second; ≤ 8 ms per frame up to 250x70; sends only changed cells; one clear per resize; ≤ 100 KB in `dist/`, loaded only when it plays |
 | Comment | ≤ 20 KB markdown per update (GitHub limit 65,536 chars); first screen ≤ 12 lines before the first `<details>` |
 
 ## 11. Open questions for the user

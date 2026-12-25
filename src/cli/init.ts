@@ -1,8 +1,9 @@
 import { DEFAULT_BUDGET_USD, resolveConfig } from '../config.js'
-import { defaultExec, detectEnvironment } from '../detect.js'
+import { defaultExec, detectEnvironment, type EnvironmentReport } from '../detect.js'
 import { DEFAULT_BRANCH as DEFAULT_PR_BRANCH, validateRepo, validateBranch, initPr } from '../onboarding/pr.js'
 import { renderScaffold, scaffoldChecklist } from '../onboarding/scaffold.js'
-import { type Ctx, type CliDeps, usageError, reportError } from './shared.js'
+import { inForeground, playSplash, splashColours } from '../ui/splash.js'
+import { type Ctx, type CliDeps, keepAliveInteractive, usageError, reportError } from './shared.js'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -27,6 +28,7 @@ Options:
             (uses your git and gh; never reads or sends your OpenRouter key)
   --repo <owner/name>   With --pr: confirm the target (must match origin)
   --branch <name>       With --pr: branch to use (default argus/onboarding)
+  --no-splash   Skip the closing animation (also ARGUS_NO_SPLASH=1)
   -h, --help
 
 --pr refuses to overwrite existing files and, if the branch or an open PR
@@ -73,6 +75,17 @@ async function cmdInitPr(
 }
 
 
+/** The share of the environment checks that passed: a quarter each. */
+function passedShare(env: EnvironmentReport): number {
+  const checks = [
+    env.openrouterKey,
+    env.playwrightBrowsers.length > 0,
+    env.ghAuth === true,
+    env.a0.version !== undefined || env.a0.host !== undefined,
+  ]
+  return checks.filter(Boolean).length / checks.length
+}
+
 /** `argus-reviewer init` — scaffold config, a smoke test, and the workflow. */
 export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<number> {
   const { values } = parseArgs({
@@ -82,6 +95,7 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
       pr: { type: 'boolean', default: false },
       repo: { type: 'string' },
       branch: { type: 'string' },
+      'no-splash': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   })
@@ -108,7 +122,8 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
     'vision-e2e.config.json',
   ]
   const hasConfig = configNames.some((n) => existsSync(join(ctx.cwd, n)))
-  const files = renderScaffold({ a0Host: env.a0.host, includeConfig: !hasConfig || values.force })
+  const includeConfig = !hasConfig || values.force
+  const files = renderScaffold({ a0Host: env.a0.host, includeConfig })
 
   // DESIGN.md 7.8: a three-step checklist (files, environment, next
   // command) around the unchanged "What runs and what it costs" block.
@@ -179,6 +194,23 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
   ctx.out(style.dim('    OPENROUTER_API_KEY to the repo secrets to enable the PR workflow.'))
   if (env.a0.version !== undefined || env.a0.host !== undefined) {
     ctx.out(style.dim('    verify --a0 and heal: a0 are opt-in; suggestions are in the config.'))
+  }
+
+  // A short finish once everything is written and printed. Leaving it shows the checklist again.
+  const terminal = deps.terminal ?? (deps.out === undefined ? process : undefined)
+  const colours = terminal === undefined ? 0 : splashColours(ctx.env, terminal)
+  if (
+    terminal !== undefined &&
+    includeConfig &&
+    !values['no-splash'] &&
+    !ctx.json &&
+    style.enabled &&
+    keepAliveInteractive(ctx) &&
+    colours > 0 &&
+    (deps.terminal !== undefined || (await inForeground()))
+  ) {
+    const outcome = await playSplash({ terminal, colours, share: passedShare(env) })
+    if (outcome === 'interrupted') return 130
   }
   return 0
 }
