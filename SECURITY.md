@@ -124,6 +124,13 @@ a trust value at every call site.
   `openrouter.headers` can override `Authorization`), and write
   locations (`cacheDir`, `indexPath`, `reportDir`). The review policy
   over hostile code must not be authored by that code.
+- **Declarative review policy comes only from the base commit.** Argus
+  reads `REVIEW.md` at the resolved base SHA, never from the PR head or
+  worktree, so it is trusted even on fork PRs. Malformed base policy fails
+  closed before model calls. A missing file is normal; an unreadable base
+  commit/blob records `unavailable` provenance and continues without base
+  policy. `ARGUS_REVIEW_*` environment overrides remain operator-controlled
+  deployment levers.
 - The composite action's staged `config:` input is inert on fork PRs by
   design.
 - `node:vm` is deliberately **not** used as a boundary — Node's own docs

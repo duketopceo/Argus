@@ -196,14 +196,17 @@ export async function loadFixture(dir, exec = defaultExec) {
 export function buildPatchChunks(files, contexts = {}) {
     return planChunks(files, contexts).map((c) => c.text);
 }
-export function buildCodeReviewMessages(repo, pr, patchText, chunkIndex = 0, totalChunks = 1, profiles = [], instructions = [], langIds = []) {
+export function buildCodeReviewMessages(repo, pr, patchText, chunkIndex = 0, totalChunks = 1, profiles = [], instructions = [], langIds = [], policyRubric = null) {
     const rubric = packRubric(profiles, langIds);
-    // Per-path rules join the profile rubric as a second rubric block —
-    // same slot, same authority.
+    // Per-path rules and the REVIEW.md rubric join the profile rubric in the
+    // same prompt slot, with the same authority.
+    const policyBlock = policyRubric !== null && policyRubric.trim() !== ''
+        ? `\n\nRepo review rubric (REVIEW.md at base):\n${policyRubric.trim()}`
+        : '';
     const rulesBlock = instructions.length > 0
         ? `\n\nRepo rules for files in this chunk:\n${instructions.map((r) => `- ${r}`).join('\n')}`
         : '';
-    const rubricBlock = (rubric !== undefined ? `\n\n${rubric}` : '') + rulesBlock;
+    const rubricBlock = (rubric !== undefined ? `\n\n${rubric}` : '') + policyBlock + rulesBlock;
     return [
         {
             role: 'system',

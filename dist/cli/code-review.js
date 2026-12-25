@@ -23,6 +23,8 @@ import { rulesLaneScans, runRules } from '../review/rules.js';
 import { appendSpend, evaluateCaps, periodSpend, resolveBudgetCaps, resolveJournalDir } from '../spend.js';
 import { partitionByExclude, rulesForFiles } from '../review/scope.js';
 import { materializeMergeBaseDiff } from '../review/secrets.js';
+import { loadBaseReviewPolicy } from '../review/base-policy.js';
+import { resolveEffectiveProtocol, stampReviewProtocol } from '../review/protocol.js';
 import { resolveGitHost } from '../github/host.js';
 import { capPlanDocFindings } from '../review/plandocs.js';
 import { capTestFindings } from '../review/testfiles.js';
@@ -121,6 +123,12 @@ export async function cmdCodeReview(args, ctx, deps, internal = {}) {
         ? '0'
         : tracePr;
     const token = baseToken;
+    // ARGUS_CODE_MODEL is an operator surface (workflow/plugin env) and wins
+    // over checkout config — in the untrusted lane it is the only way to pick
+    // the review model, since PR-controlled config never executes.
+    const envCodeModel = ctx.env.ARGUS_CODE_MODEL?.trim();
+    if (envCodeModel !== undefined && envCodeModel !== '')
+        config.code_model = envCodeModel;
     // ARGUS_REVIEW_PROFILES (comma-separated lens names) follows the same
     // operator-env pattern as ARGUS_CODE_MODEL — the only way to pick lenses
     // in the untrusted lane.
@@ -192,6 +200,9 @@ export async function cmdCodeReview(args, ctx, deps, internal = {}) {
     const model = effectiveCodeModel(config, ctx.env);
     const runNonce = runNonceFrom(ctx.env);
     debug('code-review', `repo=${repo ?? 'none'} pr=${pr ?? 'none'} model=${model} budget=${config.codeReviewBudgetUsd ?? 'UNCAPPED'}`);
+    // Declared before `skip` so later skip reports can carry the protocol that
+    // shaped the run. Populated from the base commit after PR metadata resolves.
+    let protocolStamp;
     // Declared before `skip` so the empty-diff skip report can carry the
     // reviewed range; populated after the PR-context guard below.
     let localReview = undefined;
@@ -217,6 +228,7 @@ export async function cmdCodeReview(args, ctx, deps, internal = {}) {
             : localBaseRef !== undefined || preloadedReview !== undefined
                 ? 'local'
                 : 'github', internalLocalDetail !== undefined ? { localDetail: internalLocalDetail } : {}),
+        ...(protocolStamp !== undefined ? { protocol: protocolStamp } : {}),
         ...(extra?.diffRange !== undefined
             ? { diffRange: extra.diffRange }
             : localReview !== undefined && !('error' in localReview)
@@ -315,6 +327,31 @@ export async function cmdCodeReview(args, ctx, deps, internal = {}) {
     // the pulls/files diff for `compare(lastReviewed..head)`; every failure
     // fails closed to the full PR diff with a named reason in the report.
     const prMetaEarly = await prMetaPromise;
+    // The review protocol reads REVIEW.md from the resolved base commit only.
+    // Invalid base policy fails closed before any model call; an unavailable
+    // base degrades to non-base policy and records that provenance honestly.
+    let activeProtocol;
+    try {
+        const basePolicy = await loadBaseReviewPolicy({
+            cwd: fixtureDir ?? ctx.cwd,
+            baseSha: prMetaEarly?.baseSha,
+            github: fixtureDir === undefined && localBaseRef === undefined && localReview === undefined
+                ? { repo: repoName, token: ghToken, ctx }
+                : undefined,
+            exec: deps.exec,
+        });
+        if (basePolicy.status === 'unavailable') {
+            ctx.err(`warning: base REVIEW.md unavailable` +
+                `${basePolicy.baseSha !== undefined ? ` at ${basePolicy.baseSha.slice(0, 12)}` : ''}` +
+                `${basePolicy.detail !== undefined ? ` (${basePolicy.detail})` : ''}; using non-base policy`);
+        }
+        activeProtocol = resolveEffectiveProtocol(config.review, basePolicy.policy, ctx.env, ctx.err);
+        protocolStamp = stampReviewProtocol(activeProtocol, basePolicy);
+    }
+    catch (e) {
+        reportError(ctx, e, 'code-review policy', 'CONFIG_INVALID');
+        return 1;
+    }
     let incremental;
     let prFiles;
     if (fixture === undefined && localReview === undefined) {
@@ -425,7 +462,7 @@ export async function cmdCodeReview(args, ctx, deps, internal = {}) {
     const plan = planChunks(files, contexts);
     const chunks = plan.map((c) => c.text);
     // Language rubrics from this chunk's paths (empty when disabled).
-    const langsForChunk = (i) => config.review.langPacks ? selectLangPacks(plan[i]?.files ?? []) : [];
+    const langsForChunk = (i) => activeProtocol.langPacks ? selectLangPacks(plan[i]?.files ?? []) : [];
     debug('code-review', `chunks=${chunks.length} files=${files.length}`);
     // Ledger hoisted past the try: a review that dies after burning model
     // calls still journals what it spent (the finally below) — capping
@@ -579,7 +616,7 @@ export async function cmdCodeReview(args, ctx, deps, internal = {}) {
             else {
                 const allRequests = chunks.map((chunk, i) => ({
                     customId: `chunk-${i}`,
-                    messages: buildCodeReviewMessages(repoName, prNum, chunk, i, chunks.length, config.review.profiles, rulesForFiles(config.review.instructions, plan[i]?.files ?? []), langsForChunk(i)),
+                    messages: buildCodeReviewMessages(repoName, prNum, chunk, i, chunks.length, activeProtocol.profiles, rulesForFiles(activeProtocol.instructions, plan[i]?.files ?? []), langsForChunk(i), activeProtocol.rubric),
                     schema: CODE_REVIEW_SCHEMA,
                     provider: config.provider,
                 }));
@@ -671,7 +708,7 @@ export async function cmdCodeReview(args, ctx, deps, internal = {}) {
             else if (toolset !== undefined && client.completeWithTools !== undefined) {
                 const r = await client.completeWithTools({
                     model: reviewModel,
-                    messages: buildCodeReviewMessages(repoName, prNum, chunk, i, chunks.length, config.review.profiles, rulesForFiles(config.review.instructions, plan[i]?.files ?? []), langsForChunk(i)),
+                    messages: buildCodeReviewMessages(repoName, prNum, chunk, i, chunks.length, activeProtocol.profiles, rulesForFiles(activeProtocol.instructions, plan[i]?.files ?? []), langsForChunk(i), activeProtocol.rubric),
                     schema: CODE_REVIEW_SCHEMA,
                     kind: 'code',
                     provider: config.provider,
@@ -692,7 +729,7 @@ export async function cmdCodeReview(args, ctx, deps, internal = {}) {
             else {
                 const r = await client.complete({
                     model: reviewModel,
-                    messages: buildCodeReviewMessages(repoName, prNum, chunk, i, chunks.length, config.review.profiles, rulesForFiles(config.review.instructions, plan[i]?.files ?? []), langsForChunk(i)),
+                    messages: buildCodeReviewMessages(repoName, prNum, chunk, i, chunks.length, activeProtocol.profiles, rulesForFiles(activeProtocol.instructions, plan[i]?.files ?? []), langsForChunk(i), activeProtocol.rubric),
                     schema: CODE_REVIEW_SCHEMA,
                     kind: 'code',
                     provider: config.provider,
@@ -1262,6 +1299,7 @@ export async function cmdCodeReview(args, ctx, deps, internal = {}) {
                 : { outcome: verdict === 'needs_changes' ? 'findings' : 'clean' },
             budgetExceeded: ledger.budgetExceeded,
             headBinding,
+            ...(protocolStamp !== undefined ? { protocol: protocolStamp } : {}),
             // The baseline marker advances only on a completed, uncapped
             // review whose checkout binding is conclusive; skipped, inconclusive,
             // and budget-exceeded runs leave it where it was.

@@ -82,6 +82,13 @@ describe('runVerify', () => {
         model: 'test/model',
         summary: 'review passed',
         calls: [call(0.002)],
+        protocol: {
+          schemaVersion: 1,
+          sha256: 'a'.repeat(64),
+          baseStatus: 'loaded',
+          baseFile: 'REVIEW.md',
+          baseSha: 'b'.repeat(40),
+        },
         headBinding: {
           intendedSha: 'abc',
           checkoutSha: 'abc',
@@ -135,6 +142,13 @@ describe('runVerify', () => {
     expect(result.manifest.lanes.flow.status).toBe('passed')
     expect(result.manifest.lanes.app.status).toBe('skipped')
     expect(result.manifest.lanes.review.reportPath).toBe('reports/code-review.json')
+    expect(result.manifest.lanes.review.protocol).toEqual({
+      schemaVersion: 1,
+      sha256: 'a'.repeat(64),
+      baseStatus: 'loaded',
+      baseFile: 'REVIEW.md',
+      baseSha: 'b'.repeat(40),
+    })
     expect(result.manifest.lanes.flow.cache).toMatchObject({
       hits: 4,
       misses: 1,

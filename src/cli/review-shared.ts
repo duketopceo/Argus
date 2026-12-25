@@ -16,6 +16,7 @@ import { normalizeFindingMessage, INLINE_SENTINEL, inlineDedupKey } from '../rev
 import { packRubric } from '../review/packs.js'
 import { type RuleRecord, type RuleFailure } from '../review/rules.js'
 import { type SecretsScanResult } from '../review/secrets.js'
+import { type ReviewProtocolStamp } from '../review/protocol.js'
 import { type TriageRecord } from '../review/triage.js'
 import { type ValidationAudit } from '../review/validate.js'
 import { CallCost } from '../vision/cost.js'
@@ -235,6 +236,8 @@ export interface CodeReviewReport {
   skipReason?: string
   /** Identity relationship between the report source and checkout. */
   headBinding?: HeadBinding
+  /** Canonical effective review protocol and base-policy provenance. */
+  protocol?: ReviewProtocolStamp
   /** The reviewed range on local-diff runs (`--base`) and PR runs
    *  (merge base or a verified incremental baseline). */
   diffRange?: { base: string; baseSha: string; headSha: string }
@@ -468,15 +471,20 @@ export function buildCodeReviewMessages(
   profiles: readonly string[] = [],
   instructions: readonly string[] = [],
   langIds: readonly string[] = [],
+  policyRubric: string | null = null,
 ): Message[] {
   const rubric = packRubric(profiles, langIds)
-  // Per-path rules join the profile rubric as a second rubric block —
-  // same slot, same authority.
+  // Per-path rules and the REVIEW.md rubric join the profile rubric in the
+  // same prompt slot, with the same authority.
+  const policyBlock =
+    policyRubric !== null && policyRubric.trim() !== ''
+      ? `\n\nRepo review rubric (REVIEW.md at base):\n${policyRubric.trim()}`
+      : ''
   const rulesBlock =
     instructions.length > 0
       ? `\n\nRepo rules for files in this chunk:\n${instructions.map((r) => `- ${r}`).join('\n')}`
       : ''
-  const rubricBlock = (rubric !== undefined ? `\n\n${rubric}` : '') + rulesBlock
+  const rubricBlock = (rubric !== undefined ? `\n\n${rubric}` : '') + policyBlock + rulesBlock
   return [
     {
       role: 'system',

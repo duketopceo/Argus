@@ -6,6 +6,7 @@ import { cmdDoctor } from './cli/doctor.js'
 import { cmdIndex } from './cli/index.js'
 import { cmdInit } from './cli/init.js'
 import { cmdMention } from './cli/mention.js'
+import { cmdProtocol } from './cli/protocol.js'
 import { cmdRecord } from './cli/record.js'
 import { cmdRun } from './cli/run.js'
 import { cmdScan } from './cli/scan.js'
@@ -81,6 +82,8 @@ async function dispatch(argv: string[], ctx: Ctx, deps: CliDeps): Promise<number
       return cmdIndex(rest, ctx)
     case 'scan':
       return cmdScan(rest, ctx, deps)
+    case 'protocol':
+      return cmdProtocol(rest, ctx, deps)
     case 'init':
       return cmdInit(rest, ctx, deps)
     case 'doctor':

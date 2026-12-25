@@ -9,6 +9,7 @@ import { type FindingAdjudicationAudit } from '../review/adjudicate.js';
 import { type FindingReflectionAudit } from '../review/reflect.js';
 import { type RuleRecord, type RuleFailure } from '../review/rules.js';
 import { type SecretsScanResult } from '../review/secrets.js';
+import { type ReviewProtocolStamp } from '../review/protocol.js';
 import { type TriageRecord } from '../review/triage.js';
 import { type ValidationAudit } from '../review/validate.js';
 import { CallCost } from '../vision/cost.js';
@@ -186,6 +187,8 @@ export interface CodeReviewReport {
     skipReason?: string;
     /** Identity relationship between the report source and checkout. */
     headBinding?: HeadBinding;
+    /** Canonical effective review protocol and base-policy provenance. */
+    protocol?: ReviewProtocolStamp;
     /** The reviewed range on local-diff runs (`--base`) and PR runs
      *  (merge base or a verified incremental baseline). */
     diffRange?: {
@@ -252,7 +255,7 @@ export declare function loadFixture(dir: string, exec?: ExecFn): Promise<{
     skipped: string;
 }>;
 export declare function buildPatchChunks(files: PrFile[], contexts?: Record<string, string>): string[];
-export declare function buildCodeReviewMessages(repo: string, pr: string, patchText: string, chunkIndex?: number, totalChunks?: number, profiles?: readonly string[], instructions?: readonly string[], langIds?: readonly string[]): Message[];
+export declare function buildCodeReviewMessages(repo: string, pr: string, patchText: string, chunkIndex?: number, totalChunks?: number, profiles?: readonly string[], instructions?: readonly string[], langIds?: readonly string[], policyRubric?: string | null): Message[];
 export declare function buildSynthesisMessages(repo: string, pr: string, files: string[], findings: CodeReviewReport['findings']): Message[];
 export declare function parseCodeReview(content: string): {
     /** Raw model-emitted summary; undefined when absent or unparseable so

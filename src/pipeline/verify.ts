@@ -32,6 +32,7 @@ import {
 } from './budget.js'
 import type { LaneSelection } from './contracts.js'
 import type { CallCost } from '../vision/cost.js'
+import type { ReviewProtocolStamp } from '../review/protocol.js'
 
 interface VerifyRunners {
   review: () => Promise<number>
@@ -66,6 +67,7 @@ interface ReviewReport {
   tokens?: number
   visionCostUsd?: number
   headBinding?: HeadBinding
+  protocol?: ReviewProtocolStamp
   outcome?: unknown
 }
 
@@ -328,6 +330,7 @@ export async function runVerify(input: VerifyInput): Promise<VerifyResult> {
       usage: providerUsageFromCalls(report?.calls),
       budget: budgetFor('review', input, report),
       headBinding: report?.headBinding,
+      ...(report?.protocol !== undefined ? { protocol: report.protocol } : {}),
     })
   }
 
