@@ -7,6 +7,7 @@ import { type GenerateLaneResult } from '../probe/generate.js'
 import { type ProbeRecord } from '../probe/queue.js'
 import { SENTINEL, LAST_REVIEWED_RE, sanitizeCommentText } from '../report/comment.js'
 import { type HeadBinding } from '../report/manifest.js'
+import type { ReviewOutcomeRecord } from '../report/health.js'
 import { SEVERITY_GLYPH, SEVERITY_LABEL, PROOF_LEVELS, proofMeter } from '../report/viewmodel.js'
 import { type FindingAdjudicationAudit } from '../review/adjudicate.js'
 import { type FindingReflectionAudit } from '../review/reflect.js'
@@ -143,6 +144,8 @@ export interface ReviewScope {
 
 
 export interface CodeReviewReport {
+  /** Structured producer outcome; optional for compatibility with older reports. */
+  outcome?: ReviewOutcomeRecord
   ok: boolean
   skipped: boolean
   summary: string
@@ -259,6 +262,11 @@ export interface CodeReviewReport {
 const MAX_PR_FILE_PAGES = 10
 
 
+/** True only when at least one changed file carries usable patch text. */
+export function hasUsablePatch(files: readonly { patch?: string }[]): boolean {
+  return files.some((file) => typeof file.patch === 'string' && file.patch.length > 0)
+}
+
 export async function fetchPrFiles(
   repo: string,
   pr: string,
@@ -273,7 +281,16 @@ export async function fetchPrFiles(
       ctx,
     )) as PrFile[] | undefined
     if (batch === undefined) return undefined
-    files.push(...batch.filter((f) => typeof f.patch === 'string' && f.patch.length > 0))
+    for (const f of batch) {
+      if (typeof f.filename !== 'string' || f.filename === '') continue
+      files.push({
+        filename: f.filename,
+        ...(typeof f.previous_filename === 'string'
+          ? { previous_filename: f.previous_filename }
+          : {}),
+        ...(typeof f.patch === 'string' && f.patch.length > 0 ? { patch: f.patch } : {}),
+      })
+    }
     if (batch.length < 100) break
   }
   return files
@@ -673,6 +690,8 @@ export function parseCodeReview(content: string): {
   summary: string | undefined
   verdict: 'pass' | 'needs_changes' | 'approve'
   findings: CodeReviewReport['findings']
+  /** True only when the response satisfies the required review shape. */
+  valid: boolean
 } {
   const defaultFindings: CodeReviewReport['findings'] = []
   try {
@@ -681,6 +700,13 @@ export function parseCodeReview(content: string): {
       verdict?: string
       findings?: CodeReviewReport['findings']
     }
+    const valid =
+      parsed !== null &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      (parsed.summary === undefined || typeof parsed.summary === 'string') &&
+      ['pass', 'needs_changes', 'approve'].includes(parsed.verdict ?? '') &&
+      Array.isArray(parsed.findings)
     const validVerdict = ['pass', 'needs_changes', 'approve'].includes(parsed.verdict ?? '')
       ? (parsed.verdict as 'pass' | 'needs_changes' | 'approve')
       : Array.isArray(parsed.findings) && parsed.findings.length === 0
@@ -722,12 +748,14 @@ export function parseCodeReview(content: string): {
       summary: typeof parsed.summary === 'string' ? parsed.summary : undefined,
       verdict: validVerdict,
       findings,
+      valid,
     }
   } catch {
     return {
       summary: undefined,
       verdict: 'needs_changes',
       findings: defaultFindings,
+      valid: false,
     }
   }
 }
