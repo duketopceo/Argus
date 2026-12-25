@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Render the real U14 evidence report for the mixed-four-lane fixture and
+// Render the real evidence report for the mixed-four-lane fixture and
 // screenshot it with Playwright chromium → launch/public/captures/report.png
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

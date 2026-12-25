@@ -3,7 +3,7 @@ import { normalizeReviewOutcomeRecord, REVIEW_CAUSE_COPY } from './health.js';
 import { formatUsd, manifestToRunView, maskSecrets, PROOF_LEVELS, proofMeter, SEVERITY_GLYPH, shortSha, STATUS_GLYPH, VERDICT_LABEL, VERDICT_STATUS, } from './viewmodel.js';
 export const SENTINEL = '<!-- argus-reviewer -->';
 /**
- * U4 incremental baseline — the machine-readable marker the sticky comment
+ * Incremental baseline — the machine-readable marker the sticky comment
  * carries so the next run can offer a new-commits-only diff. Emitted from a
  * completed review's `reviewedHeadSha` (never from skipped or
  * budget-exceeded runs); read back by `code-review`, which verifies the
@@ -26,7 +26,7 @@ export function code(s) {
 }
 export const MAX_COMMENT_MESSAGE = 500;
 /**
- * R5 — model-or-runner-controlled text (message, evidence.detail) landing
+ * Model-or-runner-controlled text (message, evidence.detail) landing
  * in a PR comment body. Collapse to a single line, zero-width-break
  * backtick/tilde runs of >=3 so a fake ```suggestion block can't ride the
  * message past the suggestion-side guards, defuse @mentions so findings

@@ -54,7 +54,7 @@ function formatDuration(ms) {
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
-/** Status is always glyph plus lowercase word (R2). */
+/** Status is always glyph plus lowercase word. */
 function statusText(status) {
   return `${STATUS_GLYPH[status]} ${status}`
 }
@@ -231,7 +231,7 @@ function flowLaneRow(report) {
   }
 }
 
-// --- the one layout (R6) ---------------------------------------------------------
+// --- the one layout ---------------------------------------------------------
 // header, verdict line, lane table, findings summary, folds, footer. Every
 // body below is this layout with different parts; the first screen stays
 // within 12 lines before the first fold.
@@ -267,7 +267,7 @@ function verdictLine({ rows, codeReview, headSha, binding, costUsd, durationMs }
   const bits = [verdictLead(rows, codeReview)]
   if (typeof headSha === 'string' && headSha !== '') bits.push(`head ${code(headSha.slice(0, 7))}`)
   if (binding && binding.status === 'mismatch') bits.push('head binding mismatch')
-  // U4 — a verified incremental run names its range: "2 commits since abc1234".
+  // A verified incremental run names its range: "2 commits since abc1234".
   const inc = codeReview && codeReview.incremental
   if (inc && typeof inc.since === 'string' && inc.since !== '') {
     bits.push(
@@ -295,8 +295,8 @@ function findingsLine(codeReview, missing = NO_REVIEW_REPORT) {
     `${SEVERITY_GLYPH.nit} ${plural(sev.nit, 'nit')}`,
   ]
   if (sev.q > 0) parts.push(`${SEVERITY_GLYPH.q} ${plural(sev.q, 'question')}`)
-  // p alone is never proof: high-confidence is counted apart from reproduced
-  // (KTD2). Serialized counts win; the recount serves older reports and
+  // p alone is never proof: high-confidence is counted apart from reproduced.
+  // Serialized counts win; the recount serves older reports and
   // P_FALLBACK_GATE must match P_TRUE_POSITIVE_THRESHOLD in src/cli.ts.
   const confident =
     typeof codeReview.highConfidenceBlockers === 'number'
@@ -343,7 +343,7 @@ function footer(meta, runUrl) {
   const bits = [`Argus ${meta.version ?? packageVersion()}`]
   const url = runUrl ?? meta.runUrl
   if (url) bits.push(`[workflow run and evidence](${url})`)
-  // U14 (KTD12, Q13): name where report.html sits in the consumer's upload.
+  // Name where report.html sits in the consumer's upload.
   if (meta.reportHtml) bits.push(`report ${code(meta.reportHtml)} in the run artifacts`)
   bits.push('self-hosted, BYOK')
   return `<sub>${bits.join(' · ')}</sub>`
@@ -353,11 +353,11 @@ function packageVersion() {
   return require('../package.json').version
 }
 
-/** KTD12: the comment budget (DESIGN.md 10), well under GitHub's 65,536-char cap. */
+/** The comment budget (DESIGN.md 10), well under GitHub's 65,536-char cap. */
 const COMMENT_BUDGET_BYTES = 20 * 1024
 
-/** Fold keys in the order they collapse when a body is over budget (KTD12),
- *  then the remaining folds so the post never fails on length (R10). */
+/** Fold keys in the order they collapse when a body is over budget,
+ *  then the remaining folds so the post never fails on length. */
 const COLLAPSE_ORDER = ['diagnostics', 'nits', 'spend', 'heals', 'findings', 'explore', 'tests']
 
 /** One-line pointer that replaces a collapsed fold. Lines in `keep` (the
@@ -396,7 +396,7 @@ function layout({ status, verdict, rows, summary, folds, meta, runUrl, walkthrou
       else fold(lines, title, body)
     }
     lines.push(footer(meta, runUrl))
-    // U4 — the incremental baseline marker rides inside the budget so the
+    // The incremental baseline marker rides inside the budget so the
     // collapse loop accounts for it. Emitted only from a completed review's
     // reviewedHeadSha (40-hex gate: a tampered report cannot plant text).
     const marker =
@@ -471,7 +471,7 @@ function findingsFold(codeReview, inlinePlan) {
     body.push(`*${plural(inlinePlan.dropped, 'inline comment')} not posted: ${reasons.join(', ')}.*`)
     body.push('')
   }
-  // E1.U3: reproduced probes render copy-pasteable source plus the payload
+  // Reproduced probes render copy-pasteable source plus the payload
   // `@argus persist` parses back. Bounded (2 probes, 8KB each) and fenced;
   // ``` runs inside the source are flattened so it can't break the fence.
   const persistable = (codeReview.probes ?? []).filter(
@@ -591,7 +591,7 @@ const CAPTURE_LABEL = {
   'request-failed': 'failed request',
 }
 
-// U4a exploratory lane: observed runtime anomalies from the browser session.
+// Exploratory lane: observed runtime anomalies from the browser session.
 // Evidence only; captures never change the verdict.
 function exploreFold(report) {
   const explore = report.explore
@@ -749,7 +749,7 @@ function diagnosticsFold(manifest, report, codeReview) {
       }
     }
     // Evidence links that could not conclude (no repo index, CI unreachable):
-    // one line per distinct reason instead of one per finding (U6).
+    // one line per distinct reason instead of one per finding.
     const inconclusive = new Map()
     for (const f of findingsOf(codeReview)) {
       if (f.evidence?.status !== 'inconclusive' || !f.evidence.detail) continue
@@ -781,7 +781,7 @@ function diagnosticsFold(manifest, report, codeReview) {
         )
       }
     }
-    // U8 ruleset-lane audit: per-rule hit counts; failures degrade open.
+    // Ruleset-lane audit: per-rule hit counts; failures degrade open.
     const rs = codeReview.rulesScan
     if (rs) {
       if (typeof rs.skipped === 'string') {
@@ -798,7 +798,7 @@ function diagnosticsFold(manifest, report, codeReview) {
         )
       }
     }
-    // U8 adjudication audit: shows what the confidence model removed.
+    // Adjudication audit: shows what the confidence model removed.
     const fa = codeReview.findingAdjudication
     if (fa && Array.isArray(fa.records)) {
       if (fa.unadjudicated === true) {
@@ -985,7 +985,7 @@ function renderReviewOnlyBody(codeReview, runUrl, ok, inlinePlan, manifest, meta
   })
 }
 
-// --- manifest states (R11) -------------------------------------------------------
+// --- manifest states -------------------------------------------------------
 // A manifest is ok, missing, unreadable (did not parse or failed validation)
 // or stale (bound to another head or another run). Each degraded state is
 // named in the comment with a fix; a stale one shows both SHAs.
@@ -1097,7 +1097,7 @@ function renderSticky(ev, baseMeta = {}) {
     ...(manifest !== undefined && typeof ev.reportHtml === 'string' && ev.reportHtml !== ''
       ? { ...baseMeta, reportHtml: ev.reportHtml }
       : baseMeta),
-    // U4 — completed reviews carry the baseline forward; skipped/capped
+    // Completed reviews carry the baseline forward; skipped/capped
     // runs never set reviewedHeadSha, so the marker stays absent and the
     // next run still diffs from the last fully-reviewed head.
     ...(typeof ev.codeReview?.reviewedHeadSha === 'string'
@@ -1124,7 +1124,7 @@ function renderSticky(ev, baseMeta = {}) {
   return renderBody(ev.report, ev.codeReview, runUrl, ev.ok, ev.inlinePlan, manifest, withNotices)
 }
 
-// --- GitHub write failures (R9) ---------------------------------------------------
+// --- GitHub write failures ---------------------------------------------------
 // A failed write never fails silently: the reason goes to the job summary
 // and a warning, and the commit status is still attempted.
 
@@ -1134,7 +1134,7 @@ function headerOf(e, name) {
 }
 
 /** Plain-words reason and fix for a failed GitHub API call. HTTP codes stay
- *  in the Diagnostics part (R5). */
+ *  in the Diagnostics part. */
 function describeApiError(e, scope) {
   const status = e?.status
   const remaining = headerOf(e, 'x-ratelimit-remaining')
@@ -1182,13 +1182,13 @@ async function reportWriteFailure(what, e, scope) {
 }
 
 // ---------------------------------------------------------------------------
-// U3 — the review poster is deliberately dumb (KTD3): the CLI serializes the
+// The review poster is deliberately dumb: the CLI serializes the
 // whole surface into code-review.json (`reviewComments[]` arrives
 // eligibility-filtered, sanitized, severity-sorted, capped, keyed). This file
-// only: freshness-gates the report (R9), dedups against posted comments (R10),
-// validates anchors against the live diff (R8), dismisses stale self-reviews
-// (KTD5), and POSTs one batched review with the serialized event plus a
-// bounded retry ladder (R4/KTD4).
+// only: freshness-gates the report, dedups against posted comments,
+// validates anchors against the live diff, dismisses stale self-reviews,
+// and POSTs one batched review with the serialized event plus a
+// bounded retry ladder.
 
 /** djb2 → 8 hex chars. Must match shortHash() in src/review/inline.ts — the
  *  CLI's dedupKey suffix is this hash over the raw suggestion text. */
@@ -1204,7 +1204,7 @@ async function reportWriteFailure(what, e, scope) {
 
 /** Argus's own inline comment: the legacy prefix or the sentinel, at the very start. */
 
-/** KTD4 key `path:line:severity:normalizedMessage:hash8(suggestion)`, rebuilt
+/** Dedup key `path:line:severity:normalizedMessage:hash8(suggestion)`, rebuilt
  *  from a posted body; identical to the key the CLI serialized. */
 function postedDedupKey(c) {
   return inlineDedupKey(c.path, c.line, c.body ?? '')
@@ -1264,10 +1264,10 @@ function isOnDiff(c, diffLines) {
 async function planInlineComments(pr, codeReview) {
   if (!pr || !codeReview || codeReview.skipped) return undefined
   // Old-format reports carry no serialized surface — degrade to sticky +
-  // status only, exactly as before U3. No review post, no API calls.
+  // status only, exactly as before the review poster. No review post, no API calls.
   if (!Array.isArray(codeReview.reviewComments)) return undefined
 
-  // R9/KTD6 freshness — a planted or stale report must never produce
+  // Freshness: a planted or stale report must never produce
   // committable suggestions or a blocking review. The sticky still posts;
   // it renders status text, not code. Head sha is forgeable (public), so
   // when a run id exists the report must also carry it.
@@ -1295,9 +1295,9 @@ async function planInlineComments(pr, codeReview) {
   // List failures degrade to sticky-only (warn), never crash main() before
   // the sticky posts.
   try {
-    // R10 dedup — paginate fully and scope to the current head so comments on
+    // Dedup: paginate fully and scope to the current head so comments on
     // older commits can't suppress still-valid findings. Keys are
-    // reconstructed from the posted body in either format (KTD4: severity,
+    // reconstructed from the posted body in either format (severity,
     // normalized message, hash of the embedded suggestion), so a re-run with
     // a corrected suggestion posts the fix instead of colliding.
     const posted = new Set()
@@ -1314,7 +1314,7 @@ async function planInlineComments(pr, codeReview) {
     }
     const fresh = codeReview.reviewComments.filter((c) => !posted.has(c.dedupKey))
 
-    // R8 live-diff validation — the diff is authoritative only at post time;
+    // Live-diff validation: the diff is authoritative only at post time;
     // drop anchors that aren't RIGHT-side lines in the current PR diff.
     const diffLines = new Map()
     for (const f of files) {
@@ -1342,8 +1342,8 @@ async function planInlineComments(pr, codeReview) {
 }
 
 /** Review body: the verdict word with its glyph, then honest blocker counts
- *  (R6: reproduced and p-gated are never lumped). Always present, since
- *  REQUEST_CHANGES requires a body. Carries the sentinel so KTD5 dismissal can
+ *  (reproduced and p-gated are never lumped). Always present, since
+ *  REQUEST_CHANGES requires a body. Carries the sentinel so stale-review dismissal can
  *  self-identify. */
 function reviewBody(plan, note) {
   const verdict = Object.hasOwn(VERDICT_LABEL, plan.verdict ?? '')
@@ -1368,7 +1368,7 @@ async function postInlineComments(pr, plan) {
   const owner = context.repo.owner
   const repo = context.repo.repo
 
-  // KTD5 — dismiss stale self reviews before posting so a fixed PR is never
+  // Dismiss stale self reviews before posting so a fixed PR is never
   // left gated by an obsolete REQUEST_CHANGES. Prior argus reviews carry the
   // sentinel in their body; an empty-bodied PENDING draft is ours by
   // authorship. Dismissal failure warns but never blocks the post.
@@ -1412,7 +1412,7 @@ async function postInlineComments(pr, plan) {
     return rest
   }
 
-  // KTD4 bounded retry ladder — at most three createReview calls:
+  // Bounded retry ladder — at most three createReview calls:
   // (1) the serialized event; (2) on 403/422 (own-PR, permissions), COMMENT
   // with a downgrade note in the body; (3) on a comment-caused 422, drop
   // anchors failing diff membership and retry. Then warn and stop — never a
@@ -1459,7 +1459,7 @@ async function postInlineComments(pr, plan) {
   core.warning(`review post failed: ${lastErr?.message ?? 'unknown error'}; the sticky comment still posts`)
 }
 
-/** Create or update the one sticky comment (R9). The lookup reads every page,
+/** Create or update the one sticky comment. The lookup reads every page,
  *  so a PR with more than 100 comments still has one sticky. A failed lookup
  *  skips the post rather than risk a duplicate sticky. */
 async function postSticky(owner, repo, pr, body) {
@@ -1486,7 +1486,7 @@ async function postSticky(owner, repo, pr, body) {
   }
 }
 
-// --- commit status (R8) ----------------------------------------------------------
+// --- commit status ----------------------------------------------------------
 
 /** GitHub rejects a commit status description over 140 characters. */
 const STATUS_DESCRIPTION_MAX = 140

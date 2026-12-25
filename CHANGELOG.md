@@ -6,6 +6,16 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 ## [Unreleased]
 
 ### Added
+- **Guided setup** — in a terminal, `init` and `init --pr` check your OpenRouter
+  key and models, can create a key with a $5 limit and a 30-day expiry, ask
+  before saving the repository secret, and run a billed first review. In CI or
+  a pipe they still only write files. `argus-reviewer doctor` diagnoses a setup
+  without changing anything (#241).
+- **Review health status** — `argus-reviewer/health` says whether Argus reviewed
+  this commit, separately from what it found. A missing key, a timeout or a
+  moved head is a failure, never a silent pass. `enabled: 'false'` turns
+  the reviewer off on purpose and reports that as skipped. Workflows written by
+  `init` pin an earlier action, so they get this once the pin moves (#236).
 - **`init` splash** — after `argus-reviewer init` writes a new config and prints the
   checklist, a full-screen animated eye plays for three seconds, and small eyes
   wake for each environment check that passed. Any key skips it. It never plays in CI, a pipe, `--json`, without
@@ -65,12 +75,22 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
   (#181).
 
 ### Fixed
+- **New installs** — `init` pins an action commit that can install its own CLI.
+  Workflows written by npm 0.5.0 and earlier fail at "Prepare pinned Argus
+  runtime"; `docs/onboarding.md` has the one-line repair.
 - Review prompt suppresses meta-diff cross-reference hallucinations (#184).
 - Action bootstraps the pinned ref with `npm ci --omit=dev`; `prepare`/`tsc`
   had broken installs (#179).
 
 ### Eval
 - Clean-PR silence metric and large-diff clean corpus rows (#180).
+
+### Changed
+- **License** — changed from MIT to AGPL-3.0-only. Releases up to and including
+  v0.5.0 remain available under MIT.
+- **README** — starts with a two-command install. Reference detail moved to
+  `docs/quickstart.md`.
+- **Report and dashboard header** — show the still 24 px mark.
 
 ## [0.5.0] — 2026-10-07
 

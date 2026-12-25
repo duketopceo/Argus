@@ -61,11 +61,11 @@ export interface ExploreOptions {
     budgetUsd?: number;
 }
 /**
- * Free-explore act policy (U4b): observe → propose → bound → execute →
+ * Free-explore act policy: observe → propose → bound → execute →
  * repeat, with no recorded flow. Every proposal is validated against the
  * action vocabulary, the same-origin navigation bound, and the input caps
  * before it reaches the driver — model output is a proposal, never an
- * instruction (R8). The loop halts on done, maxSteps, budget, stall, or an
+ * instruction. The loop halts on done, maxSteps, budget, stall, or an
  * execution error; it never throws.
  */
 export declare function runExplore(opts: ExploreOptions): Promise<ExploreResult>;

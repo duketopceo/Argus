@@ -3,7 +3,7 @@ import { RunReport } from './run.js';
 import { type LaneView, type ProofLevel } from './viewmodel.js';
 export declare const SENTINEL = "<!-- argus-reviewer -->";
 /**
- * U4 incremental baseline — the machine-readable marker the sticky comment
+ * Incremental baseline — the machine-readable marker the sticky comment
  * carries so the next run can offer a new-commits-only diff. Emitted from a
  * completed review's `reviewedHeadSha` (never from skipped or
  * budget-exceeded runs); read back by `code-review`, which verifies the
@@ -12,7 +12,7 @@ export declare const SENTINEL = "<!-- argus-reviewer -->";
  */
 export declare const LAST_REVIEWED_RE: RegExp;
 /**
- * Reference renderer for the sticky PR comment (plan U4, R6). NOT wired into
+ * Reference renderer for the sticky PR comment. NOT wired into
  * the action: `action/sticky-comment.cjs` is self-contained CJS and ships the
  * live renderer. This file renders the same grammar from the shared
  * view-model so the golden suite (tests/unit/comment-golden.test.ts) can pin
@@ -26,7 +26,7 @@ export interface CommentMeta {
     /** Link to the workflow run page (evidence and artifacts). */
     runUrl?: string;
     /**
-     * Workspace-relative path of this run's `report.html` (U14). Set only when
+     * Workspace-relative path of this run's `report.html`. Set only when
      * the manifest is fresh, so the footer never points at a planted file.
      */
     reportHtml?: string;
@@ -65,15 +65,15 @@ export interface CodeReviewInput {
     };
     /** Structured producer outcome; legacy reports omit it. */
     outcome?: unknown;
-    /** U4 — head SHA a completed review covered; the sticky baseline marker source. */
+    /** Head SHA a completed review covered; the sticky baseline marker source. */
     reviewedHeadSha?: string;
-    /** U4 — incremental-review audit: verified baseline + covered commits. */
+    /** Incremental-review audit: verified baseline + covered commits. */
     incremental?: {
         since?: string;
         commits?: number;
         rejected?: string;
     };
-    /** U2 — generated-spec lane surface: per-spec status + the write PR URL. */
+    /** Generated-spec lane surface: per-spec status + the write PR URL. */
     generated?: {
         records?: {
             status?: string;
@@ -112,7 +112,7 @@ export declare function cell(s: unknown, max?: number): string;
 export declare function code(s: unknown): string;
 export declare const MAX_COMMENT_MESSAGE = 500;
 /**
- * R5 — model-or-runner-controlled text (message, evidence.detail) landing
+ * Model-or-runner-controlled text (message, evidence.detail) landing
  * in a PR comment body. Collapse to a single line, zero-width-break
  * backtick/tilde runs of >=3 so a fake ```suggestion block can't ride the
  * message past the suggestion-side guards, defuse @mentions so findings

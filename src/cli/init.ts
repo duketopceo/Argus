@@ -203,6 +203,26 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
   const includeConfig = !hasConfig || values.force
   const files = renderScaffold({ a0Host: env.a0.host, includeConfig })
 
+  // A short finish once everything is written and printed. Leaving it shows the output again.
+  const finish = async (): Promise<number> => {
+    const terminal = deps.terminal ?? (deps.out === undefined ? process : undefined)
+    const colours = terminal === undefined ? 0 : splashColours(ctx.env, terminal)
+    if (
+      terminal !== undefined &&
+      includeConfig &&
+      !values['no-splash'] &&
+      !ctx.json &&
+      style.enabled &&
+      keepAliveInteractive(ctx) &&
+      colours > 0 &&
+      (deps.terminal !== undefined || (await inForeground()))
+    ) {
+      const outcome = await playSplash({ terminal, colours, share: passedShare(env) })
+      if (outcome === 'interrupted') return 130
+    }
+    return 0
+  }
+
   // DESIGN.md 7.8: a three-step checklist (files, environment, next
   // command) around the unchanged "What runs and what it costs" block.
   const { style } = ctx
@@ -236,7 +256,8 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
     ctx.out('')
     ctx.out(style.bold('2. Authorize a key, verify setup, and run a first review'))
     const flow = await runOnboardingFlow(onboardingFlowOptions(ctx, deps, config))
-    return flow.kind === 'success' || flow.kind === 'auth-cancel' ? 0 : 1
+    if (flow.kind !== 'success' && flow.kind !== 'auth-cancel') return 1
+    return finish()
   }
 
   ctx.out('')
@@ -276,7 +297,7 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
   ctx.out(`                  code ${dm.code_model}`)
   ctx.out(`                  escalation ${dm.escalation_model}`)
 
-  // R19: name what leaves the machine, the default spend posture, and
+  // Name what leaves the machine, the default spend posture, and
   // the stop path before the user runs anything. Kept verbatim (DESIGN 7.8).
   ctx.out('')
   for (const line of scaffoldChecklist(DEFAULT_BUDGET_USD)) ctx.out(line)
@@ -291,21 +312,5 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
     ctx.out(style.dim('    verify --a0 and heal: a0 are opt-in; suggestions are in the config.'))
   }
 
-  // A short finish once everything is written and printed. Leaving it shows the checklist again.
-  const terminal = deps.terminal ?? (deps.out === undefined ? process : undefined)
-  const colours = terminal === undefined ? 0 : splashColours(ctx.env, terminal)
-  if (
-    terminal !== undefined &&
-    includeConfig &&
-    !values['no-splash'] &&
-    !ctx.json &&
-    style.enabled &&
-    keepAliveInteractive(ctx) &&
-    colours > 0 &&
-    (deps.terminal !== undefined || (await inForeground()))
-  ) {
-    const outcome = await playSplash({ terminal, colours, share: passedShare(env) })
-    if (outcome === 'interrupted') return 130
-  }
-  return 0
+  return finish()
 }

@@ -38,7 +38,7 @@ jobs:
       #          approval-token: ${{ steps.argus-app.outputs.token }}
       #          approval-evidence: 'npm test'   # command the approval stands on
       #          approval-check: 'test'          # check-run name, green on head SHA
-      - uses: duketopceo/Argus/action@27887be6438ad284566073835939210edc4cdeb8 # v0.5.0
+      - uses: duketopceo/Argus/action@8a762ab45c49c23c0b8b482cc346385c47d4433f # v0.5.0+install-fix
         with:
           openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
       # Per-path review rules also exist as an action input (a JSON

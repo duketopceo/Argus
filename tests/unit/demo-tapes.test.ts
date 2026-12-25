@@ -3,7 +3,7 @@ import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * README demo casts (plan U17, R27, R32). The tapes in assets/demo/ are
+ * README and quickstart demo casts. The tapes in assets/demo/ are
  * recorded by scripts/demo-record.mjs in a staged clean environment; these
  * checks keep a future tape from leaking personal tooling, a home path or a
  * key into frame, and keep the seeded flow cache honest about its origin.
@@ -39,7 +39,7 @@ export function leaks(text: string): string[] {
 }
 
 describe('demo tapes', () => {
-  it('there are the three README casts', () => {
+  it('there are three casts', () => {
     expect(tapes).toEqual(['init.tape', 'run-cache-hit.tape', 'verify.tape'])
   })
 
@@ -109,13 +109,22 @@ describe('seeded demo flow cache', () => {
   })
 })
 
-describe('README casts', () => {
+describe('casts in the docs', () => {
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
+  const quickstart = readFileSync(join(ROOT, 'docs/quickstart.md'), 'utf8')
+  const onboarding = readFileSync(join(ROOT, 'docs/onboarding.md'), 'utf8')
 
   it.each(tapes.map((t) => t.replace('.tape', '')))('embeds %s.gif within the 3 MB budget', (name) => {
     const rel = `docs/assets/demo/${name}.gif`
-    expect(readme).toContain(`src="${rel}"`)
+    if (name === 'verify') expect(quickstart).toContain(`src="assets/demo/${name}.gif"`)
+    else if (name === 'init') expect(onboarding).toContain(`src="assets/demo/${name}.gif"`)
+    else expect(readme).toContain(`src="${rel}"`)
     expect(statSync(join(ROOT, rel)).size).toBeLessThanOrEqual(3 * 1024 * 1024)
+  })
+
+  it('embeds the showcase clip within the 3 MB budget', () => {
+    expect(readme).toContain('src="assets/showcase/eye.webp"')
+    expect(statSync(join(ROOT, 'assets/showcase/eye.webp')).size).toBeLessThanOrEqual(3 * 1024 * 1024)
   })
 
   it('does not present the contributor tools as consumer features', () => {

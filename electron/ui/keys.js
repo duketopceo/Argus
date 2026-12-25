@@ -1,4 +1,4 @@
-// Desk keyboard model (plan U13, R21; DESIGN.md 7.4, 9). Pure: maps a key
+// Desk keyboard model (DESIGN.md 7.4, 9). Pure: maps a key
 // event plus context to an action name. app.js performs the action.
 // Tested in tests/unit/desk-keys.test.ts.
 

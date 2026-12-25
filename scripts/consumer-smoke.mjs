@@ -60,7 +60,7 @@ function assertConfigLoads(cwd, label, env = {}) {
 }
 
 function assertReportRenders(cwd, label) {
-  // U14: verify writes report.html from an installed tarball, where no
+  // verify writes report.html from an installed tarball, where no
   // assets/ directory exists, so fonts and the glyph sprite must come from
   // the compiled module. All lanes off: no model call, no network.
   const res = run('npx', ['argus-reviewer', 'verify', '--no-review'], cwd, { OPENROUTER_API_KEY: '' })

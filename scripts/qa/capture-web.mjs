@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// R31 web evidence: screenshots at 1440 and 390 px in light and dark, an
+// Web evidence: screenshots at 1440 and 390 px in light and dark, an
 // optional grayscale or deuteranopia filter, and a scripted keyboard pass.
 //
 //   node scripts/qa/capture-web.mjs --target dashboard --unit U13
@@ -8,7 +8,7 @@
 // `--target dashboard` serves the desk front end (electron/ui/) with the
 // stubbed preload bridge and captures every state in DASHBOARD_STATES. Any other target is a URL or a local
 // HTML file. Output goes to argus-reviewer-report/qa/<unit>/ (gitignored;
-// attach to the PR). Refuses to run while OPENROUTER_API_KEY is set (R32).
+// attach to the PR). Refuses to run while OPENROUTER_API_KEY is set.
 // Requires `npx playwright install chromium`.
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -23,7 +23,7 @@ const USAGE = `usage: capture-web.mjs --target <dashboard|url|file.html> [--unit
   [--width <px>] [--theme light|dark] [--filter grayscale|deuteranopia]`
 
 /**
- * Refuse while an OpenRouter key is in the environment (R32). The harness
+ * Refuse while an OpenRouter key is in the environment. The harness
  * makes no model calls itself; the guard keeps any page or command it
  * drives from spending either. Returns the refusal text, or '' when clear.
  */
@@ -31,7 +31,7 @@ export function keyRefusal(env = process.env) {
   if (env.OPENROUTER_API_KEY === undefined) return ''
   return [
     'Refusing to run: OPENROUTER_API_KEY is set.',
-    'QA captures must never spend model credit (plan R32), and anything the harness drives could read the key.',
+    'QA captures must never spend model credit, and anything the harness drives could read the key.',
     'Unset it for this command and run again, for example:',
     '  env -u OPENROUTER_API_KEY node scripts/qa/capture-web.mjs --target dashboard',
   ].join('\n')

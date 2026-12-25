@@ -14,7 +14,7 @@ NAME="${2:-}"
 DRY_RUN=0
 [[ "${3:-}" == "--dry-run" ]] && DRY_RUN=1
 
-LABELS="self-hosted,linux,x64,vision-e2e"
+LABELS="self-hosted,linux,x64,argus-reviewer"
 RUNNER_VERSION="2.337.0"
 RUNNER_DIR="$HOME/actions-runner-$NAME"
 SERVICE="actions-runner-$NAME.service"

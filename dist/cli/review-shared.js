@@ -93,7 +93,7 @@ async function fetchLastReviewedSha(repo, pr, token, ctx) {
     return undefined;
 }
 /**
- * U4 — incremental baseline. A stored SHA earns the range only when
+ * Incremental baseline. A stored SHA earns the range only when
  * (a) `compare` calls it a strict ancestor of head (`status === 'ahead'`)
  * and (b) the repo's own `argus-reviewer` commit status exists on it —
  * statuses need `statuses: write`, which a comment-body editor does not
@@ -198,7 +198,7 @@ export function buildPatchChunks(files, contexts = {}) {
 }
 export function buildCodeReviewMessages(repo, pr, patchText, chunkIndex = 0, totalChunks = 1, profiles = [], instructions = [], langIds = []) {
     const rubric = packRubric(profiles, langIds);
-    // Per-path rules (U6) join the profile rubric as a second rubric block —
+    // Per-path rules join the profile rubric as a second rubric block —
     // same slot, same authority.
     const rulesBlock = instructions.length > 0
         ? `\n\nRepo rules for files in this chunk:\n${instructions.map((r) => `- ${r}`).join('\n')}`
@@ -267,7 +267,7 @@ const FINDING_CATEGORIES = [
     'convention',
     'other',
 ];
-/** R1 — a suggestion is a committable patch; bound its size and span at parse. */
+/** A suggestion is a committable patch; bound its size and span at parse. */
 const MAX_SUGGESTION_CHARS = 2000;
 const MAX_SUGGESTION_SPAN = 25;
 export function parseCodeReview(content) {
@@ -332,7 +332,7 @@ export function parseCodeReview(content) {
     }
 }
 /**
- * KTD1 — a surviving synthesized finding's suggestion is restored verbatim
+ * A surviving synthesized finding's suggestion is restored verbatim
  * from its pre-synthesis original, matched on file + line + whitespace-
  * normalized message. With no pre-image the synthesized copy is dropped:
  * synthesis output is ungrounded model text, never committable code.
@@ -478,7 +478,7 @@ export function filterToDiffLines(findings, rangesByFile, blockSeverities = []) 
     return { kept, dropped };
 }
 /**
- * R3/KTD2: confidence-model P(true-positive) at/above which a blocker-severity finding
+ * Confidence-model P(true-positive) at/above which a blocker-severity finding
  * counts as proven for the REQUEST_CHANGES gate. This is a different axis
  * from `review.findingThreshold` (P(false-positive) for nit/q suppression)
  * — never reuse that knob. 0.7: high-confidence without demanding
@@ -502,7 +502,7 @@ export function isEffectiveBlocker(f, blockSeverities, floor = P_TRUE_POSITIVE_T
     return typeof f.p !== 'number' || f.p >= floor;
 }
 /**
- * KTD2 — the poster-facing review gate, computed once at report assembly
+ * The poster-facing review gate, computed once at report assembly
  * on linkedFindings (post-adjudication `p`, post-probe `evidence`,
  * secrets-lane `pLive` already carried as `p`) and serialized into
  * code-review.json; posters read `reviewEvent`, never recompute.
@@ -519,7 +519,7 @@ export function computeReviewEvent(findings, blockSeverities, allowRequestChange
         : 'comment';
     return { reviewEvent, provenBlockers, highConfidenceBlockers };
 }
-/** R2 — stable severity order applied before the maxComments cap. */
+/** Stable severity order applied before the maxComments cap. */
 const SEVERITY_RANK = { bug: 0, risk: 1, nit: 2, q: 3 };
 /**
  * Suggestion fence must exceed every backtick run inside the suggestion —
@@ -533,10 +533,10 @@ function suggestionFence(suggestion) {
     return '`'.repeat(Math.max(4, longest + 1));
 }
 /**
- * KTD3 — pre-render the inline review surface: eligibility-filtered
- * (R8's static half — real path, positive integer line), severity-sorted
- * before the maxComments cap so nits can't crowd out bugs (R2), sanitized
- * (R5), suggestion-fenced, each carrying a dedupKey (R10). Posters consume
+ * Pre-render the inline review surface: eligibility-filtered
+ * (the static half of anchor validation — real path, positive integer line), severity-sorted
+ * before the maxComments cap so nits can't crowd out bugs, sanitized,
+ * suggestion-fenced, each carrying a dedupKey. Posters consume
  * `comments` verbatim — dedup + live-diff validation + POST, no render
  * policy. `overflow` is the count of eligible findings past the cap.
  */
@@ -551,7 +551,7 @@ export function renderReviewComments(findings, maxComments = 20, opts = {}) {
         f.line > 0);
     const sorted = [...eligible].sort((a, b) => (SEVERITY_RANK[a.severity] ?? 4) - (SEVERITY_RANK[b.severity] ?? 4));
     const comments = sorted.slice(0, Math.max(0, maxComments)).map((f) => {
-        // R7 / DESIGN 7.2: severity line, message line, optional suggestion, then
+        // DESIGN 7.2: severity line, message line, optional suggestion, then
         // at most one evidence line. GitHub already shows the author and line.
         const severity = sanitizeCommentText(String(f.severity));
         const glyph = SEVERITY_GLYPH[severity];
@@ -559,7 +559,7 @@ export function renderReviewComments(findings, maxComments = 20, opts = {}) {
         const status = f.evidence?.status ?? '';
         const level = PROOF_LEVELS.includes(status) ? status : 'suspected';
         // Sanitize first, then normalize: the same order the legacy body had, so
-        // a legacy comment and this one key to the same message (KTD4).
+        // a legacy comment and this one key to the same message.
         const message = normalizeFindingMessage(sanitizeCommentText(String(f.message ?? ''))) || 'No message.';
         let body = `${INLINE_SENTINEL}\n` +
             `${glyph !== undefined ? `${glyph} ` : ''}**${word}** · ${proofMeter(level)} ${level}\n` +

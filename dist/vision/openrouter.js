@@ -70,7 +70,7 @@ export class OpenRouterClient {
         }
         const prefix = 'OpenRouter completion failed for all candidate models';
         // When every candidate failed for a provider/account reason, keep the
-        // class (R15) so the CLI can name it and offer the matching fix.
+        // class so the CLI can name it and offer the matching fix.
         const classified = pickProviderError(errors);
         if (classified !== undefined) {
             throw new CliError(classified.code, classified.message, {
@@ -84,7 +84,7 @@ export class OpenRouterClient {
         throw new Error(`${prefix}: ${errors.map((e) => e.message).join('; ')}`);
     }
     /**
-     * Opt-in tool-call loop (U9): like `complete` — same candidate escalation,
+     * Opt-in tool-call loop: like `complete` — same candidate escalation,
      * per-request timeout and onCall tap — but when the model answers with
      * `tool_calls` the caller's `execute` runs them and the results feed back
      * as `role: 'tool'` messages. Bounded by `maxRounds`; `canSpend` is checked

@@ -1,10 +1,10 @@
 import { LANE_STATUS_LABEL, STATUS_GLYPH } from './viewmodel.js'
 
-/** The four outcomes every review run resolves to (R1). */
+/** The four outcomes every review run resolves to. */
 export const REVIEW_OUTCOMES = ['clean', 'findings', 'skipped-by-design', 'did-not-run'] as const
 export type ReviewOutcome = (typeof REVIEW_OUTCOMES)[number]
 
-/** Closed set of reasons a review did not run (R8). */
+/** Closed set of reasons a review did not run. */
 export const REVIEW_DID_NOT_RUN_CAUSES = [
   'missing key',
   'auth rejected',
@@ -185,7 +185,7 @@ export function completedOutcomeOf(input: {
 }
 
 /**
- * Single owner of review-health classification (KTD1). Never parses prose:
+ * Single owner of review-health classification. Never parses prose:
  * every input is an explicit flag, SHA, or structured outcome.
  */
 export function classifyReviewHealth(input: ReviewHealthInput): ReviewHealthResult {

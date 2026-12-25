@@ -23,7 +23,7 @@ export interface Target {
 }
 
 /**
- * Sandbox probe lane (Phase B.2, KTD5): runs authored test probes against
+ * Sandbox probe lane: runs authored test probes against
  * `not_exercised` code-review findings inside a hardened Docker container.
  * Opt-in — `enabled` defaults to false. Fork PRs are gated by `allowForks`,
  * the `argus-probe` label, or a trusted author_association (see
@@ -59,7 +59,7 @@ export interface Sandbox {
 }
 
 /**
- * Exploratory lane (roadmap E2.U4): free runtime capture today
+ * Exploratory lane: free runtime capture today
  * (console/pageerror/failed-request taps render as `observed` findings),
  * bounded act policy later. Opt-in — `enabled` defaults to false. On
  * untrusted checkouts the whole block is stripped by the config allowlist.
@@ -67,9 +67,9 @@ export interface Sandbox {
 export interface Explore {
   /** Master switch for capture + act. Default false. */
   enabled: boolean
-  /** Step cap for the exploratory act policy (U4b). Default 20. */
+  /** Step cap for the exploratory act policy. Default 20. */
   maxSteps: number
-  /** Model budget for the act policy (U4b). Unset = bounded by run budget. */
+  /** Model budget for the act policy. Unset = bounded by run budget. */
   budgetUsd: number | undefined
 }
 
@@ -101,7 +101,7 @@ export interface AppExpectation {
 }
 
 /**
- * `verify --app` lane (follow-through U3): a bounded natural-language task
+ * `verify --app` lane: a bounded natural-language task
  * run on the ExploreLoop substrate. Opt-in — the lane is selected by the
  * `--app` flag and this block supplies the task contract. Without `task`
  * and at least one `expected` marker the lane records `blocked`.
@@ -265,7 +265,7 @@ export interface Config {
    */
   flow: { healWriteback: 'off' | 'pr' }
   /**
-   * Sandbox probe lane for `code-review` (Phase B.2). Always populated after
+   * Sandbox probe lane for `code-review`. Always populated after
    * `resolveConfig` — `enabled: false` by default so the lane is opt-in.
    */
   sandbox: Sandbox
@@ -317,7 +317,7 @@ export interface Config {
    * ('security'|'perf'|'debloat' — see src/review/packs.ts). Unknown names
    * are dropped at config load. Default [] — no extra rubric.
    * `langPacks`: when true (default), each chunk also gets language rubrics
-   * auto-selected from its file extensions (competitive U10 / #154).
+   * auto-selected from its file extensions (#154).
    */
   review: {
     secretsThreshold: number
@@ -369,20 +369,20 @@ export interface Config {
      */
     requestTimeoutMs: number
     /**
-     * U6 — `{glob, rule}` entries resolved per chunk: a rule lands in a
+     * `{glob, rule}` entries resolved per chunk: a rule lands in a
      * chunk's prompt when its glob matches any file the chunk carries
      * (migrations get migration rules, UI gets a11y rules). Trusted-only
      * in effect — `review` is not on the untrusted-config allowlist.
      */
     instructions: { glob: string; rule: string }[]
     /**
-     * U8 — deterministic ruleset lane's enabled ids. A configured list
+     * Deterministic ruleset lane's enabled ids. A configured list
      * replaces the default (all registered rules); `[]` disables the lane
      * — including the secrets rule it now carries.
      */
     rules: string[]
     /**
-     * U2 — diff-scoped spec generation (`--generate-tests`, `@argus
+     * Diff-scoped spec generation (`--generate-tests`, `@argus
      * generate`). `enabled` is trusted-only in effect: `review` is not on
      * the untrusted-config allowlist and the lane hard-refuses fork PRs.
      * `maxSpecs` caps authored leafs (default 3); `budgetUsd` is the
@@ -395,7 +395,7 @@ export interface Config {
       budgetUsd: number | undefined
     }
     /**
-     * U9 — let the review model call read-only, index-gated repo-context
+     * Let the review model call read-only, index-gated repo-context
      * tools (`read_file`, `search_index`, `find_tests_for`) mid-review.
      * Default false — opt-in; needs a `argus.index.json` to gate reads
      * against and is trusted-only in effect (`review` is not on the
@@ -651,7 +651,7 @@ export function resolveNitsInline(
 }
 
 /**
- * U6 — validate `review.instructions` entries. Throws naming the entry:
+ * Validate `review.instructions` entries. Throws naming the entry:
  * a mistyped glob that silently deadens a rule is worse than failing the
  * config load (same contract as `review.requestTimeoutMs`). Shared by the
  * ARGUS_REVIEW_INSTRUCTIONS env path, which catches and warns instead.
@@ -675,7 +675,7 @@ export function parseInstructions(
 }
 
 /**
- * U8 — validate `review.rules` ids against the registry. Unknown ids throw
+ * Validate `review.rules` ids against the registry. Unknown ids throw
  * naming the entry: a typo silently deadening a detection rule is worse
  * than failing the config load (same contract as `review.instructions`).
  */
@@ -790,7 +790,7 @@ export function resolveConfig(input: ConfigInput = {}): Config {
     const bad = checkRequestTimeoutMs(rawReview.requestTimeoutMs)
     if (bad !== undefined) throw new Error(`review.${bad}`)
   }
-  // U2 — generation bounds degrade like every other knob: enabled only on
+  // Generation bounds degrade like every other knob: enabled only on
   // a literal true, maxSpecs positive-int capped at the authoring-schema
   // ceiling (GEN_SCHEMA_MAX in src/probe/generate.ts), budgetUsd only a
   // positive finite share. `review` is not on the untrusted allowlist, so
@@ -1035,8 +1035,8 @@ export async function loadConfig(cwd: string, opts: LoadConfigOpts): Promise<Con
 }
 
 /**
- * Provider slugs the harness recognizes for `provider.only/ignore/order`
- * (KTD4). Unknown slugs warn but do not fail — OpenRouter's catalog changes
+ * Provider slugs the harness recognizes for `provider.only/ignore/order`.
+ * Unknown slugs warn but do not fail — OpenRouter's catalog changes
  * faster than this list, so validation is fail-open by design.
  */
 export const KNOWN_PROVIDER_SLUGS: ReadonlySet<string> = new Set([

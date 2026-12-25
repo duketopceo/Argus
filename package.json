@@ -1,7 +1,7 @@
 {
   "name": "argus-reviewer-e2e",
   "version": "0.5.0",
-  "description": "argus-reviewer — open-source vision-model E2E testing harness. Record, replay, heal, and assert with any OpenRouter model under a hard budget cap.",
+  "description": "AI code review for GitHub pull requests, with the exact cost on every review. Optional browser tests. Runs in your own GitHub Actions with your own OpenRouter key.",
   "type": "module",
   "license": "AGPL-3.0-only",
   "author": "Luke Kimball",
@@ -43,7 +43,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
-    "prepare": "npm run build && chmod +x dist/cli.js",
+    "prepare": "npm run build && node -e \"require('fs').chmodSync('dist/cli.js',0o755)\"",
     "eval": "node evals/run.mjs",
     "watch": "node scripts/watch.mjs",
     "smoke:dashboard": "node tests/e2e/dashboard-smoke.mjs",

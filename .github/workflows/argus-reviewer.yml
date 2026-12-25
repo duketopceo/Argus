@@ -70,7 +70,7 @@ jobs:
           openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
           # deepseek v4 AND v4.1 both stall on large prompts: v4.1 hung
           # past the 120s request timeout on ~43k-token prompts, and
-          # v4-flash timed out on the U8 PR diff. gemini-2.5-flash-lite
+          # v4-flash timed out on a large PR diff. gemini-2.5-flash-lite
           # (1M ctx) completes 43k-token prompts in ~2s and is proven
           # green on this lane (#167/#169). The action pin tracks the
           # latest release tag's sha — bump it on every release so the

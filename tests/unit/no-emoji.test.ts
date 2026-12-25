@@ -42,7 +42,6 @@ function hasCodename(chunk: string): boolean {
 /**
  * Docs a consumer reads. DESIGN.md is left out on purpose: it is the
  * contributor design spec and quotes the codename as the defect to remove.
- * docs/plans and docs/brainstorms are historical working notes.
  */
 const USER_DOCS = [
   'README.md',

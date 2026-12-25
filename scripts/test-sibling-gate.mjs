@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// test-sibling-gate — deterministic eval gate for the test-sibling rule
-// (plan U2, docs/plans/2026-10-14-2135-feat-test-sibling-rule-plan.md).
+// test-sibling-gate — deterministic eval gate for the test-sibling rule.
 //
 // For each corpus row, materializes the merge-base diff the review
 // actually ran (same -c flags as the lane's diff producers), runs the
@@ -245,7 +244,7 @@ function tallyRows(rows) {
   }
 }
 
-// Plan U2's keep-or-remove mapping, computed from completed rows so a
+// The keep-or-remove mapping, computed from completed rows so a
 // rerun can't silently drop the verdict the adoption cited.
 function verdictFor(rows, complete) {
   const fired = rows.filter((r) => r.fired)

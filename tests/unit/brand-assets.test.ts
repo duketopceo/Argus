@@ -373,6 +373,18 @@ describe('alert-glance mark motion (DESIGN.md A1/A14, section 6.5)', () => {
     return hash.digest('hex')
   }
 
+  it('keeps the small header marks still (DESIGN.md 0.1)', () => {
+    const report = readFileSync(join(ROOT, 'src/report/brand-assets.generated.ts'), 'utf8')
+    expect(report).toContain('export const MARK_SVG = ')
+    expect(report).not.toMatch(/argus-eye/)
+    const desk = readFileSync(join(ROOT, 'electron/ui/index.html'), 'utf8')
+    const marks = [...desk.matchAll(/brand\/export\/(mark[\w-]*\.svg)/g)].map((m) => m[1]!)
+    expect(marks).toEqual(['mark-24-dark.svg', 'mark-24-light.svg'])
+    for (const rel of marks) {
+      expect(readFileSync(join(ROOT, 'assets/brand/export', rel), 'utf8'), rel).not.toMatch(/argus-eye|@keyframes/)
+    }
+  })
+
   it('animates only full-mark exports with the tiny idle glance and blink', () => {
     for (const rel of ['mark.svg', 'mark-light.svg', 'mark-dark.svg']) {
       const out = svg(rel)

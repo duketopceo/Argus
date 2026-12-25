@@ -73,17 +73,17 @@ export interface ReviewFinding {
    *  carry extended categories (e.g. 'dependencies', 'testing'). */
   category?: string
   message: string
-  /** U8: confidence-model true-positive probability (absent = unadjudicated). */
+  /** Confidence-model true-positive probability (absent = unadjudicated). */
   p?: number
-  /** R1 — committable replacement lines for the commented range (parse-bounded). */
+  /** Committable replacement lines for the commented range (parse-bounded). */
   suggestion?: string
-  /** R1 — first line of the replaced range; absent = single-line fix at `line`. */
+  /** First line of the replaced range; absent = single-line fix at `line`. */
   startLine?: number
   evidence?: Evidence
 }
 
 
-/** KTD3 — one pre-rendered inline review comment; posters POST it verbatim. */
+/** One pre-rendered inline review comment; posters POST it verbatim. */
 export interface ReviewComment {
   path: string
   line: number
@@ -91,7 +91,7 @@ export interface ReviewComment {
   start_side?: 'RIGHT'
   side: 'RIGHT'
   body: string
-  /** KTD4: path:line:severity:normalizedMessage:hash8(suggestion); a corrected suggestion re-posts. */
+  /** path:line:severity:normalizedMessage:hash8(suggestion); a corrected suggestion re-posts. */
   dedupKey: string
 }
 
@@ -147,31 +147,31 @@ export interface CodeReviewReport {
   findings: ReviewFinding[]
   /** Inline-comment cap consumed by the sticky poster (Tencent max_comments pull). */
   maxComments?: number
-  /** R3/KTD2 — poster gate: 'request_changes' only for proven blockers. */
+  /** Poster gate: 'request_changes' only for proven blockers. */
   reviewEvent: 'comment' | 'request_changes'
   /** Blocker-severity findings a sandbox probe reproduced. */
   provenBlockers: number
   /** Blocker-severity findings at/above the confidence-model P(true-positive) gate. */
   highConfidenceBlockers: number
-  /** KTD3 — eligibility-filtered, severity-sorted, sanitized, capped. */
+  /** Eligibility-filtered, severity-sorted, sanitized, capped. */
   reviewComments: ReviewComment[]
   /** Eligible findings dropped by the maxComments cap. */
   commentsOverflow: number
   /** Echo of `review.nitsInline` — the sticky renders the nit fold when false. */
   nitsInline?: boolean
-  /** B.2 probe audit records — present only when the sandbox lane ran. */
+  /** Probe audit records — present only when the sandbox lane ran. */
   probes?: ProbeRecord[]
   /** Why an enabled lane bowed out (fork gate, no docker, no harness…). */
   probeLaneSkipped?: string
-  /** U2 — diff-scoped spec generation records; present only when the lane was asked to run. */
+  /** Diff-scoped spec generation records; present only when the lane was asked to run. */
   generated?: GenerateLaneResult
   /** Secrets-lane audit — masked candidates, adjudication verdicts, skip reason. */
   secretsScan?: SecretsScanResult | { skipped: string }
   /**
-   * U8 — deterministic ruleset-lane audit: every rule hit, suppression,
+   * Deterministic ruleset-lane audit: every rule hit, suppression,
    * failure. The secrets rule's records appear here AND under
    * `secretsScan` — rulesScan is the complete lane audit; secretsScan
-   * is the frozen pre-U8 report shape.
+   * is the frozen pre-ruleset-lane report shape.
    */
   rulesScan?:
     | {
@@ -183,11 +183,11 @@ export interface CodeReviewReport {
         failures: RuleFailure[]
       }
     | { skipped: string }
-  /** U7 triage record: confidence-model pre-review signals (annotate/route, never gates). */
+  /** Triage record: confidence-model pre-review signals (annotate/route, never gates). */
   triage?: TriageRecord
-  /** U8 adjudication audit — per-finding p + suppressed records. */
+  /** Adjudication audit — per-finding p + suppressed records. */
   findingAdjudication?: FindingAdjudicationAudit
-  /** U4(b) reflection audit — per-finding groundedness + dropped records. */
+  /** Reflection audit — per-finding groundedness + dropped records. */
   reflection?: FindingReflectionAudit
   /** Findings dropped for citing a file/line the diff never shows. */
   droppedUnanchored?: number
@@ -209,7 +209,7 @@ export interface CodeReviewReport {
    *  index was loaded; `stale` = on-disk hash drifted from the index entry. */
   indexStaleness?: { generatedAt: string; checked: number; stale: number; missing: number }
   /**
-   * U9 — read-only repo-context tool calls the review model made mid-review
+   * Read-only repo-context tool calls the review model made mid-review
    * (`review.repoTools`). Args and results are secret-masked before they
    * land here; `rounds` counts model calls across all chunks' loops.
    */
@@ -235,13 +235,13 @@ export interface CodeReviewReport {
   skipReason?: string
   /** Identity relationship between the report source and checkout. */
   headBinding?: HeadBinding
-  /** U16 — the reviewed range on local-diff runs (`--base`) and PR runs
+  /** The reviewed range on local-diff runs (`--base`) and PR runs
    *  (merge base or a verified incremental baseline). */
   diffRange?: { base: string; baseSha: string; headSha: string }
-  /** U4 — head SHA a completed, non-budget-exceeded review covered; the
+  /** Head SHA a completed, non-budget-exceeded review covered; the
    *  sticky poster carries it as the `argus:last-reviewed-sha` marker. */
   reviewedHeadSha?: string
-  /** U4 — incremental-review audit: the verified baseline the diff ranged
+  /** Incremental-review audit: the verified baseline the diff ranged
    *  from (`since`), or why a stored baseline was rejected (`rejected`). */
   incremental?: { since?: string; commits?: number; rejected?: string }
   /** Workflow-run nonce (GITHUB_RUN_ID) — see runNonceFrom. */
@@ -249,7 +249,7 @@ export interface CodeReviewReport {
   /**
    * Base64 HTML-comment payload (`argus-probe-persist`) carrying reproduced
    * probe source — the sticky poster embeds it verbatim so `@argus persist`
-   * can commit the probes later from a base-only checkout (E1.U3).
+   * can commit the probes later from a base-only checkout.
    */
   persistPayload?: string
 }
@@ -337,7 +337,7 @@ export interface IncrementalBaseline {
 
 
 /**
- * U4 — incremental baseline. A stored SHA earns the range only when
+ * Incremental baseline. A stored SHA earns the range only when
  * (a) `compare` calls it a strict ancestor of head (`status === 'ahead'`)
  * and (b) the repo's own `argus-reviewer` commit status exists on it —
  * statuses need `statuses: write`, which a comment-body editor does not
@@ -470,7 +470,7 @@ export function buildCodeReviewMessages(
   langIds: readonly string[] = [],
 ): Message[] {
   const rubric = packRubric(profiles, langIds)
-  // Per-path rules (U6) join the profile rubric as a second rubric block —
+  // Per-path rules join the profile rubric as a second rubric block —
   // same slot, same authority.
   const rulesBlock =
     instructions.length > 0
@@ -549,7 +549,7 @@ const FINDING_CATEGORIES = [
 ] as const
 
 
-/** R1 — a suggestion is a committable patch; bound its size and span at parse. */
+/** A suggestion is a committable patch; bound its size and span at parse. */
 const MAX_SUGGESTION_CHARS = 2000
 
 const MAX_SUGGESTION_SPAN = 25
@@ -633,7 +633,7 @@ export function parseCodeReview(content: string): {
 
 
 /**
- * KTD1 — a surviving synthesized finding's suggestion is restored verbatim
+ * A surviving synthesized finding's suggestion is restored verbatim
  * from its pre-synthesis original, matched on file + line + whitespace-
  * normalized message. With no pre-image the synthesized copy is dropped:
  * synthesis output is ungrounded model text, never committable code.
@@ -811,7 +811,7 @@ export function filterToDiffLines(
 
 
 /**
- * R3/KTD2: confidence-model P(true-positive) at/above which a blocker-severity finding
+ * Confidence-model P(true-positive) at/above which a blocker-severity finding
  * counts as proven for the REQUEST_CHANGES gate. This is a different axis
  * from `review.findingThreshold` (P(false-positive) for nit/q suppression)
  * — never reuse that knob. 0.7: high-confidence without demanding
@@ -841,7 +841,7 @@ export function isEffectiveBlocker(
 
 
 /**
- * KTD2 — the poster-facing review gate, computed once at report assembly
+ * The poster-facing review gate, computed once at report assembly
  * on linkedFindings (post-adjudication `p`, post-probe `evidence`,
  * secrets-lane `pLive` already carried as `p`) and serialized into
  * code-review.json; posters read `reviewEvent`, never recompute.
@@ -873,7 +873,7 @@ export function computeReviewEvent(
 
 
 
-/** R2 — stable severity order applied before the maxComments cap. */
+/** Stable severity order applied before the maxComments cap. */
 const SEVERITY_RANK: Record<string, number> = { bug: 0, risk: 1, nit: 2, q: 3 }
 
 
@@ -891,10 +891,10 @@ function suggestionFence(suggestion: string): string {
 
 
 /**
- * KTD3 — pre-render the inline review surface: eligibility-filtered
- * (R8's static half — real path, positive integer line), severity-sorted
- * before the maxComments cap so nits can't crowd out bugs (R2), sanitized
- * (R5), suggestion-fenced, each carrying a dedupKey (R10). Posters consume
+ * Pre-render the inline review surface: eligibility-filtered
+ * (the static half of anchor validation — real path, positive integer line), severity-sorted
+ * before the maxComments cap so nits can't crowd out bugs, sanitized,
+ * suggestion-fenced, each carrying a dedupKey. Posters consume
  * `comments` verbatim — dedup + live-diff validation + POST, no render
  * policy. `overflow` is the count of eligible findings past the cap.
  */
@@ -918,7 +918,7 @@ export function renderReviewComments(
     (a, b) => (SEVERITY_RANK[a.severity] ?? 4) - (SEVERITY_RANK[b.severity] ?? 4),
   )
   const comments = sorted.slice(0, Math.max(0, maxComments)).map((f) => {
-    // R7 / DESIGN 7.2: severity line, message line, optional suggestion, then
+    // DESIGN 7.2: severity line, message line, optional suggestion, then
     // at most one evidence line. GitHub already shows the author and line.
     const severity = sanitizeCommentText(String(f.severity))
     const glyph = (SEVERITY_GLYPH as Record<string, string>)[severity]
@@ -926,7 +926,7 @@ export function renderReviewComments(
     const status = f.evidence?.status ?? ''
     const level = (PROOF_LEVELS as readonly string[]).includes(status) ? status : 'suspected'
     // Sanitize first, then normalize: the same order the legacy body had, so
-    // a legacy comment and this one key to the same message (KTD4).
+    // a legacy comment and this one key to the same message.
     const message =
       normalizeFindingMessage(sanitizeCommentText(String(f.message ?? ''))) || 'No message.'
     let body =

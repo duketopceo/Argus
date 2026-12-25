@@ -12,54 +12,30 @@
   <a href="https://github.com/duketopceo/Argus/security/policy"><img src="https://img.shields.io/badge/security-policy-orange" alt="security policy" /></a>
 </p>
 
-**Argus reviews your pull request, runs your real app in a browser, and posts a verdict with its exact cost.**
+**AI code review for your pull requests, with the exact cost on every review.**
 
-It is a GitHub Action and a CLI. It runs on your infrastructure with your own OpenRouter key: no hosted service, no telemetry, no per-seat pricing. AGPL-3.0 licensed.
+Argus is a GitHub Action and a CLI. It runs in your own GitHub Actions with your own [OpenRouter](https://openrouter.ai) key (one account for many AI models). There is no hosted service, no telemetry and no seat price. It can also test your running app in a browser.
 
-## Get started
+Came for the eye? [It's down here](#the-eye).
 
-From a checkout of your GitHub repository, with `git` and the GitHub CLI (`gh auth login`) set up:
+## Install
 
-```bash
-npx -p argus-reviewer-e2e argus-reviewer init --pr
-```
-
-This opens a pull request that adds the Argus workflows, a config and a smoke test. Nothing runs until you merge it.
-
-In an interactive terminal, the command first verifies your OpenRouter key and configured models (metadata only, no model calls), can mint a key with a `$5` limit and 30-day expiry through OpenRouter auth, offers to save the repository secret after explicit confirmation, and runs a billed first-review receipt before opening the PR. A failed receipt or secret write still opens the PR but exits nonzero. A hard key/model failure or cancelled auth stops before any branch or PR mutation. Local shell runs still need their own `OPENROUTER_API_KEY` even after the repository secret is saved.
-
-Noninteractive `init --pr` runs (piped stdin, stdout not a terminal, or CI) skip all of that: they never read your key, prompt, fetch key metadata, or run a review. Noninteractive plain `init` only checks whether `OPENROUTER_API_KEY` is set and never prints or sends its value. Then:
-
-1. Confirm `OPENROUTER_API_KEY` is configured as a repository secret. The interactive flow may already have written it; otherwise add it with the link in the PR or `gh secret set OPENROUTER_API_KEY --repo owner/name`.
-2. Review and merge the PR. Every pull request after that gets a review.
-
-The npm package is `argus-reviewer-e2e`; `argus-reviewer` is its command. Before the package is installed, `npx` needs `-p argus-reviewer-e2e` to find it (there is no npm package named `argus-reviewer`). `init --pr` uses your own `git` and `gh`, so your credentials do the pushing. Optional flags: `--repo owner/name` (must match the checkout's `origin`) and `--branch <name>` (default `argus/onboarding`). It never overwrites existing files and reports the existing PR instead of opening a second one. Details, defaults, what is sent to the model provider, and troubleshooting: [`docs/onboarding.md`](docs/onboarding.md). Run `npx -p argus-reviewer-e2e argus-reviewer doctor` for a read-only diagnosis of config, key, models, and repository secret age.
-
-### Manual setup
-
-To write the files into your working tree instead of opening a PR:
+You need Node 20.19 or later, `git` and the [GitHub CLI](https://cli.github.com) (`gh auth login`). In your repository:
 
 ```bash
-npm i -D argus-reviewer-e2e      # the package; the command is argus-reviewer
-npx argus-reviewer init          # config, a smoke test, and the PR workflow
+npx -y github:duketopceo/Argus init --pr
 ```
 
-<img src="docs/assets/demo/init.gif" width="1100" alt="Terminal: argus-reviewer init writes the config, a smoke test and two workflow files, then checks the environment. The OpenRouter key is reported as not set, Playwright chromium is found, and the default lane is code review." />
+In a terminal, it walks you through setup:
 
-`init` checks your environment and tells you what is missing. In an interactive terminal it also runs the key authorization, preflight, optional repository-secret setup, and first-review receipt described above. Add `OPENROUTER_API_KEY` to your shell and to the repository secrets, commit the files, and every pull request gets a review.
+1. Uses the `OPENROUTER_API_KEY` in your shell, or opens OpenRouter so you can create a key with a $5 limit. That key expires after 30 days, so replace it before then.
+2. Asks before it saves that key as a repository secret.
+3. Reviews your last commit, so you see a real result. This is billed to your key and capped at $1 by default.
+4. Opens a pull request with the workflows, a config and a smoke test. It never overwrites a file.
 
-A GitHub App that opens the onboarding PR on install is live for self-hosting — register your own and it opens the same PR `init --pr` does: [`docs/self-host-app.md`](docs/self-host-app.md). A hosted public App is pending registration; see [`docs/onboarding.md`](docs/onboarding.md).
+Merge that pull request, and later ones from branches in your repository get a review. GitHub does not share secrets with pull requests from forks or Dependabot, so Argus cannot review those by default.
 
-Record a browser flow once, then replay it on every run:
-
-```bash
-npx argus-reviewer record "add an item and check out" --url http://localhost:3000
-npx argus-reviewer run
-```
-
-A replay that matches the recorded page makes no model call and costs $0. This cast replays a recorded checkout flow with no API key set at all:
-
-<img src="docs/assets/demo/run-cache-hit.gif" width="1100" alt="Terminal: cat shows a test that clicks Place order and asserts the order is confirmed. argus-reviewer run passes it from the cache: passed, 1 of 1 tests, total $0.000000 of a $1.00 budget." />
+If you did not save a key in step 2, get one at [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) and run `gh secret set OPENROUTER_API_KEY`. To get the files in your working tree without a pull request, leave out `--pr`. Options, defaults and what is sent to the model provider: [`docs/onboarding.md`](docs/onboarding.md).
 
 ## What lands on your PR
 
@@ -68,92 +44,82 @@ A replay that matches the recorded page makes no model call and costs $0. This c
   <img src="docs/assets/hero-light.png" alt="The Argus sticky comment from a real review run: verdict needs changes, 3 findings with suspected proof and none reproduced, review lane failed, flow lane skipped, metered spend $0.000739." />
 </picture>
 
-One sticky comment that updates on every push:
+One comment that updates on every push:
 
 - **Verdict:** approve or needs changes, with each finding linked to a source line.
-- **Inline comments:** one batched review, sorted by severity. A finding can carry a `suggestion` block you apply in one click.
-- **Proof level:** each finding says whether it is suspected or reproduced. Argus requests changes only for reproduced or adjudicated blockers; everything else stays advisory. `requestChanges: false` keeps it advisory always.
-- **Lanes and cost:** what ran, what did not and why, and the dollar cost of the model calls.
+- **Inline comments:** sorted by severity. Many carry a fix you apply in one click.
+- **Proof:** a finding is marked suspected until something backs it up. Only a bug that a second model rates as likely, or that a test reproduced, can request changes. The reproducing tests are off by default.
+- **Cost:** what ran, what did not and why, and what the model calls cost.
 
-The comment is not a GitHub review, so on its own it does not satisfy a required-approval rule. To have Argus submit a real review, supply `approval-token` (a GitHub App token, or a PAT from an account that is not the PR author). An approve also needs `approval-evidence` and a green `approval-check` on the head commit. Details: [`docs/approval-token.md`](docs/approval-token.md).
+Inline comments arrive as a GitHub review, which can request changes. Argus never approves a pull request unless you set that up: [`docs/approval-token.md`](docs/approval-token.md).
 
-## Four lanes
+## Cost
 
-`argus-reviewer verify` runs the lanes you select and writes one `run-manifest.json`, which the PR comment renders.
+Argus is free. You pay OpenRouter for model calls, and GitHub for Actions minutes if your plan charges for them. The review above cost **$0.000739**. Each kind of check stops at $1.00 per run unless you change `budgetUsd`.
 
-Beside it, verify writes `report.html`: an offline evidence report with the verdict, each lane, findings with suggestions, the flow step timeline, heals and the spend ledger. It is one self-contained file (inline styles, fonts and icons, no network requests), follows your light or dark setting and prints cleanly. It lands at `argus-reviewer-report/report.html` (or your `report-dir`). The action does not upload it; add an upload step for the report directory, and the PR comment footer names the path inside that artifact:
+## Test your app in a browser
 
-```yaml
-- uses: actions/upload-artifact@v4
-  if: always()
-  with:
-    name: argus-reviewer-report-${{ github.run_id }}-${{ github.run_attempt }}
-    path: argus-reviewer-report/
+This part is optional. Record a flow (a series of steps in your app) once, then replay it on every run. It needs a browser, your app running, and `OPENROUTER_API_KEY` in your shell for the recording:
+
+```bash
+npm i -D argus-reviewer-e2e
+npx playwright install chromium
+npx argus-reviewer record "add an item and check out" --url http://localhost:3000
+npx argus-reviewer run --url http://localhost:3000
 ```
+
+A replay that still matches the page makes no model call and costs $0:
+
+<img src="docs/assets/demo/run-cache-hit.gif" width="1100" alt="Terminal: cat shows a test that clicks Place order and asserts the order is confirmed. argus-reviewer run passes it from the cache: passed, 1 of 1 tests, total $0.000000 of a $1.00 budget." />
+
+Argus calls each kind of check a lane. `argus-reviewer verify` runs the ones you pick and writes one offline HTML report:
 
 | Lane | Select with | What it does |
 |---|---|---|
 | review | default | Reviews the diff and posts findings and a verdict |
-| flow | `--flow` (action input `run`) | Replays recorded browser flows, cache first |
-| app | `--app --task "..."` plus `--expect-text`, `--expect-url` or `--expect-selector` | Runs one directed task against your live app and checks the expected state |
-| a0 | `--a0` (action input `a0`) | Hands the task to your own Agent Zero host in a sandboxed child environment. A finished delegation reports inconclusive, never passed, because the agent's answer is self-reported |
+| flow | `--flow` | Replays recorded browser flows |
+| app | `--app --task "..."` plus an `--expect-*` check | Does one task in your live app and checks the result |
+| a0 | `--a0` | Hands the task to your own [Agent Zero](https://agent-zero.ai) agent. It reports inconclusive, because the agent grades its own work |
 
-A lane that cannot run says so. Here the review lane has no pull request to read, so it reports skipped with the reason, and the flow lane replays from the cache:
-
-<img src="docs/assets/demo/verify.gif" width="1100" alt="Terminal: argus-reviewer verify --flow. The review lane is skipped because there is no pull request in context; the flow lane passes; total $0.000000 of a $1.00 budget." />
-
-## Status legend
-
-Every lane, in the comment and in the terminal, reports one of six statuses:
-
-| Glyph | Status | Meaning |
-|---|---|---|
-| `●` | passed | The lane ran and its checks held |
-| `⊘` | failed | The lane ran and found a problem |
-| `◐` | inconclusive | The lane ran, but its evidence cannot settle the answer |
-| `⊖` | blocked | A policy stopped the lane |
-| `◌` | unavailable | The lane could not run: a missing key, tool or host |
-| `–` | skipped | The lane was not selected, or had nothing to work on |
-
-## Cost
-
-Every OpenRouter call is metered from the provider's per-call price and totaled in the comment. The review in the image above cost **$0.000739**. A flow replay that matches its cache costs $0. `budgetUsd` caps each run (default $1.00; raise it, or set `0` to run uncapped, which logs a warning), and you choose the model for each job (`model`, `code_model`, `escalation_model`).
-
-The action tags every call with `ARGUS_REVIEWER_TRACE` (repository, PR, commit, run), so spend can be attributed per review. See [`docs/quickstart.md`](docs/quickstart.md) for the `openrouter` config block.
-
-## Security
-
-Argus treats pull request content as hostile. Untrusted checkouts never execute config code, fork PRs are gated behind the `argus-probe` label, secrets are filtered from model input and comment output, and the probe sandbox runs with no network and a read-only filesystem. The hosted App and Worker never hold your OpenRouter key; the local CLI reads it for setup checks and reviews and sends it to `gh` over stdin only after confirmation. Threat model: [`SECURITY.md`](SECURITY.md).
+Details: [`docs/quickstart.md`](docs/quickstart.md#the-verify-lanes--review--flow--app--a0).
 
 ## Configuration
 
-`argus-reviewer.config.ts` (or `argus-reviewer.config.json`):
+`init` writes `argus-reviewer.config.ts`. These are the settings people change most, shown with their defaults:
 
 ```ts
 import { defineConfig } from 'argus-reviewer-e2e'
 
 export default defineConfig({
-  model: 'google/gemini-2.5-flash-lite',          // vision: grounding and actions
-  code_model: 'deepseek/deepseek-v4-flash',     // diff review
-  escalation_model: 'anthropic/claude-sonnet-4',  // risky or complex findings
-  budgetUsd: 1.0,                                 // per-run cap in USD; default 1, 0 = unlimited
-  target: { url: 'https://your-app.example.com' },
-  testsDir: 'e2e',
-  reportRetention: 20,                            // archived manifests to keep
+  code_model: 'deepseek/deepseek-v4-flash',       // reviews the diff
+  model: 'google/gemini-2.5-flash-lite',          // reads the page in browser tests
+  escalation_model: 'moonshotai/kimi-k2.5',       // backup for `model` in browser tests
+  budgetUsd: 1.0,                                 // cap per run in USD; 0 = no cap
 })
 ```
 
-Code review skips generated, fixture and vendored paths by default (`dist/**`, `fixtures/**`, `tests/goldens/**`, lockfiles, `*.generated.*`, `assets/brand/export/**`). Set `review: { exclude: [...] }` to replace that list (`[]` excludes nothing). The sticky comment's Diagnostics fold says how many files were left out.
+Every option: [`src/config.ts`](src/config.ts). Large pull requests, model choice and review rules: [`docs/quickstart.md`](docs/quickstart.md).
 
-Nit-severity findings consolidate into a fold on the sticky comment rather than posting inline (`review: { nitsInline: true }` restores one comment each). They stay counted in `code-review.json`'s `findings` either way.
+## Security
 
-Large PRs are reviewed in chunks (about 6k tokens of diff each, grouped by directory; a single oversized file is split at hunk boundaries) and the findings are merged. The review summary says how many chunks and files were reviewed. When `codeReviewBudgetUsd` cannot cover the next chunk, the run stops before spending it and the summary lists how many files went unreviewed.
+Argus treats pull request content as hostile. It never executes config code from a fork. Pull requests from branches in your own repository are trusted, so their `argus-reviewer.config.ts` runs in the job next to your key. The optional tests that reproduce a bug run in a sandbox with no network, and only trusted authors or a label can start them on a fork.
 
-Batch mode: `review: { mode: 'batch' }` (or `--mode batch`, or `ARGUS_REVIEW_MODE=batch`; default `realtime`) sends all chunks through OpenRouter's async Batch API instead of one call each. It is slower (minutes; a probe took about six) and is polled until `review.batchTimeoutMs` (default 480000, kept inside the 15-minute job timeout). On failure, timeout, or a single errored request, Argus falls back to realtime for the affected chunks. Cost is metered from the batch usage, and `code-review.json` records `batch.used` / `batch.fellBack`.
+The diff goes to your model provider as it is, including any secret someone committed. Detected secrets are masked in what Argus posts. Threat model: [`SECURITY.md`](SECURITY.md).
 
-Models and timeouts: realtime review uses `code_model` (default `deepseek/deepseek-v4-flash`: cheap but noisier, so the validate step and severity gating stay on). Batch uses `review.batchModel` (`--batch-model`, `ARGUS_BATCH_MODEL`; default `deepseek/deepseek-v4.1-flash:batch`, or `<code_model>:batch` when that model is known to have a batch endpoint). Batch is the recommended mode for large PRs. `review.requestTimeoutMs` (`ARGUS_REQUEST_TIMEOUT_MS`; default 120000, max 900000) is the per-request timeout; raise it for reasoning models such as `deepseek/deepseek-v4.1-flash`. To keep the previous review model, set `code_model: 'deepseek/deepseek-v4.1-flash'` with `review: { requestTimeoutMs: 600000 }`.
+## The eye
 
-Full shape: [`src/config.ts`](src/config.ts). Setup walkthrough: [`docs/quickstart.md`](docs/quickstart.md).
+<img src="assets/showcase/eye.webp" width="720" alt="A terminal eye drawn in colored text characters follows a mouse pointer while a peacock tail of smaller eyes opens around it and changes color with each click." />
+
+In Greek myth, Argus was the watchman with a hundred eyes. Hera moved them to the peacock's tail.
+
+The eye is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. The clip is a longer showreel. When `argus-reviewer init` finishes, the same eye plays for three seconds without the peacock tail, and any key skips it. It is on `main` now and reaches npm with the next release. To see it today, in a color terminal of at least 60x20:
+
+```bash
+cd "$(mktemp -d)"
+npx -y github:duketopceo/Argus init
+```
+
+That writes four setup files into a new temporary folder. If it asks about an OpenRouter key, press Enter to skip. Source: [`assets/splash/`](assets/splash/) for the terminal eye, [`assets/showcase/`](assets/showcase/) for the clip above.
 
 ## Contributing
 
@@ -161,6 +127,6 @@ The repository also has a terminal view (`npm run watch`) and a desktop dashboar
 
 ## License
 
-AGPL-3.0. Free to use and modify, including privately. If you host or distribute a modified version, you must publish your source under the same license. See [`LICENSE`](LICENSE). Using Argus to test your own code does not put that code under the AGPL.
+AGPL-3.0. Free to use and modify, including privately. If you distribute a modified version, or let others use one over a network, you must offer them its source under the same license. Using Argus on your own code does not put that code under the AGPL. See [`LICENSE`](LICENSE).
 
-Releases up to and including v0.5.0, including the `argus-reviewer-e2e` npm package versions 0.4.1 to 0.5.0, were published under the MIT License and remain available under MIT.
+`main` is AGPL-3.0. Every npm release up to and including 0.5.0 is MIT and stays that way.

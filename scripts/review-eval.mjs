@@ -17,7 +17,7 @@
 //            `node dist/cli.js code-review --base <base>` and writes
 //            docs/audits/eval/<tag|timestamp>.json + a metrics table.
 // compare: node scripts/review-eval.mjs compare runA.json runB.json
-//            prints per-metric deltas (adopt/reject evidence for U3+).
+//            prints per-metric deltas (adopt/reject evidence for later changes).
 //
 // Env: model/provider config comes from the reviewed repo's own
 // argus-reviewer config (trusted lanes only — scheduled/CI runs classify

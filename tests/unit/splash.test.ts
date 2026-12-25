@@ -114,6 +114,12 @@ async function play(term: ReturnType<typeof fakeTerminal>, opts: Partial<SplashO
   return outcome
 }
 
+// Vitest rewrites the import inside the scaffolded TypeScript config to a path Node cannot load.
+vi.mock('../../src/config.js', async (original) => {
+  const real = await original<typeof import('../../src/config.js')>()
+  return { ...real, loadConfig: async () => real.resolveConfig({}) }
+})
+
 describe('splashColours', () => {
   it('allows a large 24-bit terminal', () => {
     expect(splashColours({}, fakeTerminal().terminal)).toBe(FULL)
@@ -508,6 +514,39 @@ describe('init with a splash', () => {
     }
     await init({ terminal: term.terminal, out: (line) => lines.push(line) })
     expect(before).toBe(plain.lines.length)
+  })
+
+  describe('after the guided setup', () => {
+    const guided = { isInteractive: true, prompt: async () => '' }
+
+    it('plays last, once the setup has printed everything', async () => {
+      const plain = await init(guided)
+      const term = impatient()
+      const lines: string[] = []
+      let before = -1
+      const write = term.stdout.write.bind(term.stdout)
+      term.stdout.write = (text: string) => {
+        if (before < 0) before = lines.length
+        return write(text)
+      }
+      const print = (line: string) => lines.push(line)
+      const { code } = await init({ ...guided, terminal: term.terminal, out: print, err: print })
+      expect(code).toBe(0)
+      expect(term.text()).toContain(LEFT_ALT_SCREEN)
+      expect(before).toBe(plain.lines.length)
+    })
+
+    it('stays away when the setup failed', async () => {
+      const term = fakeTerminal()
+      const { code } = await init({
+        ...guided,
+        terminal: term.terminal,
+        env: { HOME: tmpdir(), PATH: '', OPENROUTER_API_KEY: 'sk-or-rejected' },
+        fetch: async () => new Response('rejected', { status: 401 }),
+      })
+      expect(code).toBe(1)
+      expect(term.text()).toBe('')
+    })
   })
 
   it('does not play again when the config already exists', async () => {

@@ -1,8 +1,9 @@
 # Init splash
 
 The eye that `argus-reviewer init` plays, written in
-[Blood](https://github.com/anomalyco/blood). It is for the splash only. The
-product mark is the Ocellus in `assets/brand/` (see `DESIGN.md` 6.5).
+[Blood](https://github.com/anomalyco/blood). It is the
+same eye as the logo in `assets/brand/`, with far more detail. That detail stays out of
+icons, comments, reports and the dashboard (see `DESIGN.md` 0.1).
 
 `src/ui/splash-wasm.generated.ts` holds this code compiled to WebAssembly. The
 module has no imports, so it can only compute. It returns what to write: the cells

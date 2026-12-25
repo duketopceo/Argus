@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// WCAG 2.x contrast check for the DESIGN.md color tokens (R29, section 6.1).
+// WCAG 2.x contrast check for the DESIGN.md color tokens (section 6.1).
 //
 // Computes the ratio for every text/background pair section 6.1 lists, in
 // both themes, and exits 1 when any pair falls below its threshold:
@@ -38,7 +38,7 @@ const STATUSES = ['passed', 'failed', 'caution']
 function pairs() {
   const out = []
   for (const fg of TEXT_TOKENS) for (const bg of ['canvas', 'surface']) out.push([fg, bg, TEXT])
-  // Code wells and popovers carry text too; checked when U1 made both themes define them.
+  // Code wells and popovers carry text too; checked since both themes define them.
   for (const fg of ['ink', 'ink-2', 'ink-3']) for (const bg of ['surface-sunk', 'raised']) out.push([fg, bg, TEXT])
   for (const bg of ['canvas', 'surface']) out.push(['control-border', bg, NON_TEXT])
   for (const bg of ['canvas', 'surface']) out.push(['hairline', bg, null])

@@ -111,7 +111,7 @@ function baseLane(lane, selected) {
  * Usage from a runner's lane-detail file. Per-call records are authoritative
  * for tokens/model; `visionCalls`/`visionCostUsd` scalars cover runners that
  * only know totals. An `a0` host without usage telemetry reports
- * `metered: false` — never a fabricated dollar amount (R13).
+ * `metered: false` — never a fabricated dollar amount.
  */
 function laneDetailUsage(lane, detail) {
     const provider = lane === 'a0' ? 'a0' : 'openrouter';
@@ -328,7 +328,7 @@ function argusVersion() {
     }
 }
 /**
- * Write the offline HTML evidence report (U14) beside run-manifest.json.
+ * Write the offline HTML evidence report beside run-manifest.json.
  * Lane reports are read only when the manifest points at them: a runner that
  * threw leaves `reportPath` unset, and its stale file must not reach the
  * report (same contract as the manifest's own reads).

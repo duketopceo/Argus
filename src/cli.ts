@@ -47,7 +47,7 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
   try {
     return await dispatch(args, ctx, deps)
   } catch (e) {
-    // Exit code stays 1 for anything thrown, as before U11 (the bin wrapper
+    // Exit code stays 1 for anything thrown, as before (the bin wrapper
     // used to map a rejected main() to 1). Only the rendering changed.
     reportError(ctx, e, undefined, 'INTERNAL')
     return 1

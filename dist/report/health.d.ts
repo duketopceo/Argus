@@ -1,7 +1,7 @@
-/** The four outcomes every review run resolves to (R1). */
+/** The four outcomes every review run resolves to. */
 export declare const REVIEW_OUTCOMES: readonly ["clean", "findings", "skipped-by-design", "did-not-run"];
 export type ReviewOutcome = (typeof REVIEW_OUTCOMES)[number];
-/** Closed set of reasons a review did not run (R8). */
+/** Closed set of reasons a review did not run. */
 export declare const REVIEW_DID_NOT_RUN_CAUSES: readonly ["missing key", "auth rejected", "quota or rate limit", "model unavailable", "runtime error", "stale or missing report", "head moved", "no reviewable lanes"];
 export type ReviewDidNotRunCause = (typeof REVIEW_DID_NOT_RUN_CAUSES)[number];
 /** Intentional no-ops are narrow (K3). */
@@ -67,7 +67,7 @@ export declare function completedOutcomeOf(input: {
     verdict?: string | undefined;
 }): 'clean' | 'findings' | undefined;
 /**
- * Single owner of review-health classification (KTD1). Never parses prose:
+ * Single owner of review-health classification. Never parses prose:
  * every input is an explicit flag, SHA, or structured outcome.
  */
 export declare function classifyReviewHealth(input: ReviewHealthInput): ReviewHealthResult;
