@@ -4,6 +4,8 @@
  * module only turns numbers into a frame of text. This file owns the
  * terminal: when to play, what ends it, and putting everything back.
  */
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 export const NO_CLICK = 100;
 const MIN_COLS = 60;
 const MIN_ROWS = 20;
@@ -17,12 +19,22 @@ const IDLE_AFTER = 4;
 const WAKE_PER_SECOND = 0.45;
 /** How long an unfinished escape sequence waits before it counts as the Esc key. */
 const ESC_MS = 50;
-/** How long to swallow mouse reports that were in flight when the splash ended. */
-const DRAIN_MS = 30;
+/** How long to wait for the terminal to say it has seen the end of the mouse reports. */
+const DRAIN_MS = 500;
 const ENTER = '\x1b[?1049h\x1b[?25l\x1b[?1003h\x1b[?1006h\x1b[2J';
 const MOUSE_OFF = '\x1b[?1006l\x1b[?1003l';
+/** Asks for the cursor position. The reply follows any mouse report already on its way. */
+const ASK = '\x1b[6n';
+// eslint-disable-next-line no-control-regex
+const REPLY = /\x1b\[\d+;\d+R/;
 const LEAVE = `\x1b[?2026l\x1b[0m${MOUSE_OFF}\x1b[?25h\x1b[?1049l`;
 const HINT = 'press any key to continue';
+/** Keys the terminal turns into signals, until raw mode hands them over as bytes. */
+const SIGNAL_KEYS = {
+    '\x03': 'SIGINT',
+    '\x1a': 'SIGTSTP',
+    '\x1c': 'SIGQUIT',
+};
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'];
 const isSet = (v) => v !== undefined && v !== '' && v !== '0' && v !== 'false';
 /**
@@ -39,6 +51,22 @@ export function splashAllowed(env, terminal) {
         return false;
     // The eye has no 16-colour form, so weaker terminals keep the plain checklist.
     return stdout.getColorDepth(env) >= 24;
+}
+/**
+ * Whether this process may change the terminal's settings. A background job
+ * (`argus-reviewer init &`, `timeout 60 ...`) would be stopped for trying.
+ */
+export async function inForeground() {
+    if (process.platform === 'win32')
+        return true;
+    try {
+        const { stdout } = await promisify(execFile)('ps', ['-o', 'pgid=,tpgid=', '-p', String(process.pid)], { timeout: 1000 });
+        const [group, foreground] = stdout.trim().split(/\s+/);
+        return group !== undefined && group === foreground;
+    }
+    catch {
+        return false;
+    }
 }
 /** Instantiate the embedded module. Loaded on demand: no other command needs it. */
 export async function loadEye() {
@@ -94,7 +122,8 @@ export function parseInput(data) {
         // eslint-disable-next-line no-control-regex
         if (/^\x1b(\[(<[\d;]*)?)?$/.test(tail))
             return { events, rest: tail };
-        events.push({ kind: tail[0] === '\x03' ? 'interrupt' : 'key' });
+        const signal = SIGNAL_KEYS[tail.charAt(0)];
+        events.push(signal === undefined ? { kind: 'key' } : { kind: 'signal', signal });
         at += 1;
     }
     return { events, rest: '' };
@@ -111,7 +140,6 @@ function sweep(t) {
 export async function playSplash(opts) {
     const { stdin, stdout } = opts.terminal;
     const now = opts.now ?? (() => performance.now());
-    const raise = opts.raise ?? ((signal) => process.kill(process.pid, signal));
     let share;
     let settledAt = Infinity;
     let start = now();
@@ -129,14 +157,19 @@ export async function playSplash(opts) {
     catch {
         return 'done';
     }
+    // What ended the splash. A signal from outside outranks one that was typed,
+    // which outranks a key.
     let ending;
     let wakeUp;
     const end = (why) => {
-        // A signal outranks a key that is already ending the splash.
-        if (ending === undefined || ending === 'key')
+        const first = ending === undefined;
+        if (ending === undefined || why.rank > ending.rank)
             ending = why;
-        wakeUp?.();
+        // Typing must not cut the drain short; a signal from outside must.
+        if (first || why.rank === 2)
+            wakeUp?.();
     };
+    const onSignal = (signal) => end({ rank: 2, signal });
     const pause = (ms) => new Promise((resolve) => {
         const timer = setTimeout(resolve, ms);
         wakeUp = () => {
@@ -152,15 +185,17 @@ export async function playSplash(opts) {
     let clickAt = -Infinity;
     let pending = '';
     let pendingSince = 0;
+    let draining = false;
     const onData = (chunk) => {
-        const { events, rest } = parseInput(pending + chunk.toString('latin1'));
+        const data = pending + chunk.toString('latin1');
+        const { events, rest } = parseInput(data);
         pending = rest;
         pendingSince = now();
         for (const event of events) {
-            if (event.kind === 'interrupt')
-                end('SIGINT');
+            if (event.kind === 'signal')
+                end({ rank: 1, signal: event.signal });
             else if (event.kind === 'key')
-                end('key');
+                end({ rank: 0 });
             else if (cols > 0) {
                 target = eye.aim(cols, rows, event.col, event.row);
                 mouseAt = seconds();
@@ -170,6 +205,8 @@ export async function playSplash(opts) {
                 }
             }
         }
+        if (draining && REPLY.test(data))
+            wakeUp?.();
     };
     const wasRaw = stdin.isRaw === true;
     let restored = false;
@@ -179,7 +216,7 @@ export async function playSplash(opts) {
         restored = true;
         process.off('exit', restore);
         for (const signal of SIGNALS)
-            process.off(signal, end);
+            process.off(signal, onSignal);
         stdin.off('data', onData);
         // Each step runs even if another fails, as when the terminal has gone.
         for (const step of [() => stdin.setRawMode(wasRaw), () => stdin.pause(), () => stdout.write(LEAVE)]) {
@@ -195,7 +232,7 @@ export async function playSplash(opts) {
         // Listen before touching the terminal, so no exit can miss the restore.
         process.on('exit', restore);
         for (const signal of SIGNALS)
-            process.on(signal, end);
+            process.on(signal, onSignal);
         stdin.setRawMode(true);
         stdin.on('data', onData);
         stdin.resume();
@@ -239,8 +276,11 @@ export async function playSplash(opts) {
             }
             await pause(Math.max(1, FRAME_MS - (now() - tick)));
         }
-        if (ending === undefined || ending === 'key') {
-            stdout.write(MOUSE_OFF);
+        if (ending?.rank !== 2) {
+            // Swallow mouse reports still in flight, or they would land on the prompt.
+            pending = '';
+            draining = true;
+            stdout.write(MOUSE_OFF + ASK);
             await pause(DRAIN_MS);
         }
     }
@@ -250,8 +290,15 @@ export async function playSplash(opts) {
     finally {
         restore();
     }
-    if (ending === undefined || ending === 'key')
+    if (ending === undefined || ending.rank === 0)
         return 'done';
-    raise(ending);
-    return 'interrupted';
+    try {
+        // A typed signal goes to the whole process group, as the terminal sends it.
+        process.kill(ending.rank === 1 ? 0 : process.pid, ending.signal);
+    }
+    catch {
+        // Windows cannot raise every signal; the caller still stops.
+    }
+    // After Ctrl+Z the process stops above, and carries on here when resumed.
+    return ending.signal === 'SIGTSTP' ? 'done' : 'interrupted';
 }

@@ -4,12 +4,20 @@
 // Usage: node scripts/build-splash.mjs <path-to-eyeball.wasm>
 // assets/splash/README.md has the command that builds the .wasm file.
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const EXPORTS = ['memory', 'blood_alloc', 'eyeball_frame', 'eyeball_aim_x', 'eyeball_aim_y']
+
+// A unit test repeats this hash, so an edit without a rebuild cannot pass CI.
+const SOURCE = join(ROOT, 'assets/splash')
+const hash = createHash('sha256')
+for (const name of readdirSync(SOURCE).filter((n) => n.endsWith('.blood')).sort()) {
+  hash.update(readFileSync(join(SOURCE, name)))
+}
 
 const path = process.argv[2]
 if (!path) {
@@ -34,6 +42,7 @@ writeFileSync(
     '/*!',
     ...notice.split('\n').map((line) => ` * ${line}`.trimEnd()),
     ' */',
+    `export const SPLASH_SOURCE_SHA256: string = '${hash.digest('hex')}'`,
     `export const SPLASH_WASM_BASE64: string = '${wasm.toString('base64')}'`,
     '',
   ].join('\n'),

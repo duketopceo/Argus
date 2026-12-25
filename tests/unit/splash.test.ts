@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdtemp, readdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { main, type CliDeps } from '../../src/cli.js'
+import { SPLASH_SOURCE_SHA256 } from '../../src/ui/splash-wasm.generated.js'
 import {
   loadEye, NO_CLICK, parseInput, playSplash, splashAllowed,
   type EyeView, type SplashEye, type SplashOptions, type SplashTerminal,
@@ -15,7 +17,7 @@ const LEFT_ALT_SCREEN = `${ESC}[?1049l`
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const
 
 /** A terminal that records what was written and lets a test type. */
-function fakeTerminal(over: { cols?: number; rows?: number; depth?: number; stdinTTY?: boolean; stdoutTTY?: boolean } = {}) {
+function fakeTerminal(over: { cols?: number; rows?: number; depth?: number; stdinTTY?: boolean; stdoutTTY?: boolean; answers?: boolean } = {}) {
   const input = new EventEmitter()
   const written: string[] = []
   const raw: boolean[] = []
@@ -45,6 +47,13 @@ function fakeTerminal(over: { cols?: number; rows?: number; depth?: number; stdi
     getColorDepth: () => over.depth ?? 24,
     write(text: string) {
       written.push(text)
+      // A real terminal answers a cursor query after the reports already sent.
+      if (over.answers !== false && text.includes(`${ESC}[6n`)) {
+        setTimeout(() => {
+          input.emit('data', Buffer.from(`${ESC}[<35;9;9M`))
+          input.emit('data', Buffer.from(`${ESC}[1;1R`))
+        }, 5)
+      }
       return true
     },
   }
@@ -59,6 +68,10 @@ function fakeTerminal(over: { cols?: number; rows?: number; depth?: number; stdi
     listeners: () => input.listenerCount('data'),
   }
 }
+
+/** Stop `process.kill` from ending the test worker, and record its calls. */
+const stubKill = () => vi.spyOn(process, 'kill').mockReturnValue(true)
+afterEach(() => vi.restoreAllMocks())
 
 /** An eye that records each view and draws nothing much. */
 function fakeEye(onFrame: (view: EyeView, n: number) => void = () => undefined): SplashEye {
@@ -140,8 +153,12 @@ describe('parseInput', () => {
     }
   })
 
-  it('tells Ctrl+C from other keys', () => {
-    expect(parseInput('\x03').events).toEqual([{ kind: 'interrupt' }])
+  it('tells signal keys from other keys', () => {
+    expect(parseInput('\x03\x1a\x1c').events).toEqual([
+      { kind: 'signal', signal: 'SIGINT' },
+      { kind: 'signal', signal: 'SIGTSTP' },
+      { kind: 'signal', signal: 'SIGQUIT' },
+    ])
     expect(parseInput(' ').events).toEqual([{ kind: 'key' }])
     expect(parseInput(`${ESC}[A`).events[0]).toEqual({ kind: 'key' })
   })
@@ -150,8 +167,10 @@ describe('parseInput', () => {
 describe('playSplash', () => {
   it('ends on a key and restores the terminal', async () => {
     const term = fakeTerminal()
-    const outcome = await play(term, { load: async () => fakeEye((_v, n) => n === 2 && term.type('x')) })
+    let frames = 0
+    const outcome = await play(term, { load: async () => fakeEye((_v, n) => ((frames = n), n === 2 && term.type('x'))) })
     expect(outcome).toBe('done')
+    expect(frames).toBe(2)
     expect(term.raw).toEqual([true, false])
   })
 
@@ -221,28 +240,58 @@ describe('playSplash', () => {
     expect(last?.light.x).toBeCloseTo(3, 0)
   })
 
-  it('Ctrl+C restores first, then raises SIGINT', async () => {
+  it('keeps listening after the mouse is off, until the terminal answers', async () => {
+    const term = fakeTerminal({ answers: false })
+    const started = performance.now()
+    const playing = play(term, { load: async () => fakeEye((_v, n) => n === 2 && term.type('x')) })
+    await vi.waitFor(() => expect(term.text()).toContain(`${ESC}[6n`))
+    expect(term.text().indexOf(`${ESC}[?1003l`)).toBeLessThan(term.text().indexOf(`${ESC}[6n`))
+    term.type(`more keys${ESC}[<35;4;3M`)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(term.listeners()).toBe(1)
+    expect(term.text()).not.toContain(LEFT_ALT_SCREEN)
+    term.type(`${ESC}[1;1R`)
+    await playing
+    expect(performance.now() - started).toBeLessThan(450)
+  })
+
+  it('does not wait for ever on a terminal that never answers', async () => {
+    const term = fakeTerminal({ answers: false })
+    expect(await play(term, { load: async () => fakeEye((_v, n) => n === 2 && term.type('x')) })).toBe('done')
+  })
+
+  it.each([
+    ['Ctrl+C', '\x03', 'SIGINT', 'interrupted'],
+    ['Ctrl+\\', '\x1c', 'SIGQUIT', 'interrupted'],
+    ['Ctrl+Z', '\x1a', 'SIGTSTP', 'done'],
+  ])('%s restores first, then signals the process group', async (_name, key, signal, expected) => {
     const term = fakeTerminal()
-    const raised: string[] = []
-    const outcome = await play(term, {
-      load: async () => fakeEye((_v, n) => n === 2 && term.type('\x03')),
-      raise: (signal) => {
-        expect(term.text().endsWith(LEFT_ALT_SCREEN)).toBe(true)
-        raised.push(signal)
-      },
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
+      expect(term.text().endsWith(LEFT_ALT_SCREEN)).toBe(true)
+      return true
     })
-    expect(outcome).toBe('interrupted')
-    expect(raised).toEqual(['SIGINT'])
+    const outcome = await play(term, { load: async () => fakeEye((_v, n) => n === 2 && term.type(key)) })
+    expect(outcome).toBe(expected)
+    expect(kill.mock.calls).toEqual([[0, signal]])
   })
 
   it.each(SIGNALS)('%s restores, then is raised again', async (signal) => {
-    const raised: string[] = []
+    const kill = stubKill()
     const outcome = await play(fakeTerminal(), {
       load: async () => fakeEye((_v, n) => n === 2 && process.emit(signal, signal)),
-      raise: (s) => raised.push(s),
     })
     expect(outcome).toBe('interrupted')
-    expect(raised).toEqual([signal])
+    expect(kill.mock.calls).toEqual([[process.pid, signal]])
+  })
+
+  it('is still interrupted when the signal cannot be raised', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw new Error('ENOSYS')
+    })
+    const outcome = await play(fakeTerminal(), {
+      load: async () => fakeEye((_v, n) => n === 2 && process.emit('SIGHUP', 'SIGHUP')),
+    })
+    expect(outcome).toBe('interrupted')
   })
 
   it('a render failure restores the terminal and does not throw', async () => {
@@ -318,6 +367,15 @@ describe('the embedded eye', () => {
     expect(eye.frame(80, 23, { ...view, clickAge: 0.5 })).not.toBe(calm)
   })
 
+  it('was built from the committed Blood source (assets/splash/README.md)', async () => {
+    const dir = join(import.meta.dirname, '../../assets/splash')
+    const hash = createHash('sha256')
+    for (const name of (await readdir(dir)).filter((n) => n.endsWith('.blood')).sort()) {
+      hash.update(await readFile(join(dir, name)))
+    }
+    expect(hash.digest('hex')).toBe(SPLASH_SOURCE_SHA256)
+  })
+
   it('refuses a size it cannot draw', async () => {
     const eye = await loadEye()
     expect(() => eye.frame(0, 10, view)).toThrow('no frame')
@@ -370,6 +428,14 @@ describe('init with a splash', () => {
     await init({ terminal: term.terminal, env: { HOME: tmpdir(), PATH: '', ...env } }, argv)
     expect(term.text()).toBe('')
     expect(term.raw).toEqual([])
+  })
+
+  it('Ctrl+C returns 130 and writes nothing', async () => {
+    stubKill()
+    const term = fakeTerminal()
+    term.stdin.on('newListener', (event) => event === 'data' && setTimeout(() => term.type('\x03'), 50))
+    const { code, lines, entries } = await init({ terminal: term.terminal })
+    expect({ code, lines, entries }).toEqual({ code: 130, lines: [], entries: [] })
   })
 
   it('completes when the terminal fails', async () => {

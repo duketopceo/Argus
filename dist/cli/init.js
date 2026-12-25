@@ -2,7 +2,7 @@ import { DEFAULT_BUDGET_USD, resolveConfig } from '../config.js';
 import { defaultExec, detectEnvironment } from '../detect.js';
 import { DEFAULT_BRANCH as DEFAULT_PR_BRANCH, validateRepo, validateBranch, initPr } from '../onboarding/pr.js';
 import { renderScaffold, scaffoldChecklist } from '../onboarding/scaffold.js';
-import { playSplash, splashAllowed } from '../ui/splash.js';
+import { inForeground, playSplash, splashAllowed } from '../ui/splash.js';
 import { keepAliveInteractive, usageError, reportError } from './shared.js';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -107,7 +107,8 @@ export async function cmdInit(args, ctx, deps) {
         !ctx.json &&
         ctx.style.enabled &&
         keepAliveInteractive(ctx) &&
-        splashAllowed(ctx.env, terminal)) {
+        splashAllowed(ctx.env, terminal) &&
+        (deps.terminal !== undefined || (await inForeground()))) {
         const outcome = await playSplash({ terminal, checks: detecting.then(passedShare) });
         if (outcome === 'interrupted')
             return 130;

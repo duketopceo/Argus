@@ -30,4 +30,5 @@
  * Permission to use, copy, modify, and distribute this software
  * is freely granted, provided that this notice is preserved.
  */
+export declare const SPLASH_SOURCE_SHA256: string;
 export declare const SPLASH_WASM_BASE64: string;

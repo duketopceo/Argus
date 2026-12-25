@@ -35,12 +35,18 @@ export declare const NO_CLICK = 100;
  * The caller has already ruled out CI, `--json` and disabled colour.
  */
 export declare function splashAllowed(env: NodeJS.ProcessEnv, terminal: SplashTerminal): boolean;
+/**
+ * Whether this process may change the terminal's settings. A background job
+ * (`argus-reviewer init &`, `timeout 60 ...`) would be stopped for trying.
+ */
+export declare function inForeground(): Promise<boolean>;
 /** Instantiate the embedded module. Loaded on demand: no other command needs it. */
 export declare function loadEye(): Promise<SplashEye>;
 export type SplashInput = {
     kind: 'key';
 } | {
-    kind: 'interrupt';
+    kind: 'signal';
+    signal: NodeJS.Signals;
 } | {
     kind: 'mouse';
     col: number;
@@ -60,8 +66,6 @@ export interface SplashOptions {
     /** Resolves with the share of checks that passed, 0 to 1. */
     checks: Promise<number>;
     load?: () => Promise<SplashEye>;
-    /** Re-raise a signal once the terminal is restored. */
-    raise?: (signal: NodeJS.Signals) => void;
     /** Milliseconds from any fixed point. */
     now?: () => number;
 }

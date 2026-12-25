@@ -9,8 +9,9 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 - **`init` splash** — `argus-reviewer init` opens with a full-screen animated
   eye while it checks the environment, and small eyes wake for each check that
   passes. Any key skips it. It never plays in CI, a pipe, `--json`, without
-  color, or in a terminal without 24-bit color; `--no-splash` and
-  `ARGUS_NO_SPLASH=1` turn it off. The checklist and files are unchanged. The
+  color, or in a terminal that is under 60x20 or lacks 24-bit color;
+  `--no-splash`, `ARGUS_NO_SPLASH=1` and `ARGUS_NO_SPINNER=1` turn it off. The
+  checklist and files are unchanged. The
   eye is written in Blood and embedded as an import-free WebAssembly module.
 - **Plan/spec-doc severity cap** — findings anchored in a plan, spec, RFC,
   ADR, brainstorm or design document (markdown under `plans/`, `specs/`,

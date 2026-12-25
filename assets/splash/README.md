@@ -19,6 +19,9 @@ node scripts/build-splash.mjs /tmp/eyeball.wasm
 npm run build
 ```
 
-To play it natively, run `blood run` in this directory.
+A unit test fails if a `.blood` file changes without this rebuild.
+
+To preview the art natively, run `blood run` in this directory. That preview
+wakes the eyes on a timer. In `init` they wake only for checks that passed.
 
 `NOTICE` covers the Blood runtime code that is compiled into the module.
