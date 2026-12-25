@@ -716,6 +716,82 @@ describe('emit-review lane', () => {
     expect(result.ok).toBe(true)
   })
 
+  it('refuses a did-not-run report even when the legacy skipped flag is set', async () => {
+    const submit = vi.fn()
+    const result = await emitApprovalReview(
+      { ...baseEnv, ...approved, __event: { pull_request: { number: 101 } } },
+      {
+        submit,
+        head: headAt,
+        reviews: listRev,
+        read: async () => ({
+          runNonce: '42',
+          skipped: true,
+          verdict: 'pass',
+          findings: [],
+          outcome: { outcome: 'did-not-run', cause: 'runtime error' },
+        }),
+      },
+    )
+    expect(submit).not.toHaveBeenCalled()
+    expect(result.ok).toBe(false)
+    expect(result.reviewState).toBe('did-not-run')
+    expect(result.reviewEvent).toBe('none')
+    expect(lines()).toContain('No review was submitted')
+  })
+
+  it('treats skipped-by-design as no review without failing the approval lane', async () => {
+    const submit = vi.fn()
+    const result = await emitApprovalReview(
+      { ...baseEnv, ...approved, __event: { pull_request: { number: 101 } } },
+      {
+        submit,
+        head: headAt,
+        reviews: listRev,
+        read: async () => ({
+          runNonce: '42',
+          skipped: true,
+          verdict: 'pass',
+          findings: [],
+          outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+        }),
+      },
+    )
+    expect(submit).not.toHaveBeenCalled()
+    expect(result.ok).toBe(true)
+    expect(result.reviewState).toBe('no-review')
+    expect(result.reviewEvent).toBe('none')
+    expect(lines()).not.toContain('::error::')
+  })
+
+  it('fails closed on an invalid structured outcome or a completed report marked skipped', async () => {
+    for (const outcome of [
+      { outcome: 'unknown-outcome' },
+      { outcome: 'clean' },
+    ]) {
+      const submit = vi.fn()
+      const result = await emitApprovalReview(
+        { ...baseEnv, ...approved, __event: { pull_request: { number: 101 } } },
+        {
+          submit,
+          head: headAt,
+          reviews: listRev,
+          read: async () => ({
+            runNonce: '42',
+            skipped: outcome.outcome === 'clean',
+            verdict: 'pass',
+            findings: [],
+            outcome,
+          }),
+        },
+      )
+      expect(submit).not.toHaveBeenCalled()
+      expect(result.ok).toBe(false)
+      expect(result.reviewState).toBe('invalid-report')
+      expect(result.reviewEvent).toBe('none')
+    }
+  })
+
   it('surfaces the Actions-token refusal with a remedy instead of a raw 422', async () => {
     const submit = vi.fn().mockRejectedValue(
       Object.assign(new Error(GITHUB_TOKEN_422), { status: 422 }),

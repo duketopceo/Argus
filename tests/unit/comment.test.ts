@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 
 import {
   conclusionFromReport,
+  manifestRow,
   renderCommentHead,
   renderManifestComment,
   renderMissingKeyComment,
   SENTINEL,
 } from '../../src/report/comment.js'
 import { RunReport } from '../../src/report/run.js'
+import { manifestToRunView } from '../../src/report/viewmodel.js'
 import { fixtureManifest } from '../fixtures/manifest.js'
 
 const meta = { version: '0.4.0', runUrl: 'https://github.com/run/1' }
@@ -64,6 +66,46 @@ describe('renderManifestComment', () => {
   })
 })
 
+describe('manifestRow review skip typing', () => {
+  it('shows a manifest-backed review lane as did-not-run when its outcome did not run', () => {
+    const lane = manifestToRunView(fixtureManifest()).lanes.find((l) => l.lane === 'review')!
+    const row = manifestRow(lane, {
+      ok: false,
+      skipped: true,
+      outcome: { outcome: 'did-not-run', cause: 'no reviewable lanes' },
+    })
+    expect(row.status).toBe('unavailable')
+    expect(row.statusLabel).toBe('◌ did not run')
+    expect(row.result).toBe('did not run · no reviewable lanes')
+    expect(row.proof).toBe('none')
+    expect(row.spend).toBe('')
+  })
+
+  it('shows a manifest-backed review lane as skipped by design only for skipped-by-design', () => {
+    const lane = manifestToRunView(fixtureManifest()).lanes.find((l) => l.lane === 'review')!
+    const row = manifestRow(lane, {
+      ok: false,
+      skipped: true,
+      outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+    })
+    expect(row.status).toBe('skipped')
+    expect(row.statusLabel).toBe('– skipped by design')
+    expect(row.result).toBe('skipped by design · empty diff')
+    expect(row.proof).toBeNull()
+  })
+
+  it('does not rewrite a non-review lane from a skipped review report', () => {
+    const lane = manifestToRunView(fixtureManifest()).lanes.find((l) => l.lane === 'flow')!
+    const row = manifestRow(lane, {
+      ok: false,
+      skipped: true,
+      outcome: { outcome: 'did-not-run', cause: 'runtime error' },
+    })
+    expect(row.status).toBe(lane.status)
+    expect(row.result).toBe(lane.reason ?? lane.summary ?? '')
+  })
+})
+
 describe('renderCommentHead', () => {
   it('ends at the findings summary, before any fold', () => {
     const head = renderCommentHead({ body: 'manifest', manifest: fixtureManifest() })
@@ -116,10 +158,10 @@ describe('renderCommentHead', () => {
 })
 
 describe('renderMissingKeyComment', () => {
-  it('is a neutral skip with a copyable fix line', () => {
+  it('shows did-not-run with cause and a copyable fix line', () => {
     const body = renderMissingKeyComment(meta)
-    expect(body).toContain('### Argus: – skipped\n')
-    expect(body).toContain('neutral, not a failure')
+    expect(body).toContain('### Argus: ◌ did not run\n')
+    expect(body).toContain('**missing key:**')
     expect(body).toContain('`gh secret set OPENROUTER_API_KEY`')
   })
 })

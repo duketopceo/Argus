@@ -46,13 +46,27 @@ export const CODE_REVIEW_SCHEMA = {
     },
 };
 const MAX_PR_FILE_PAGES = 10;
+/** True only when at least one changed file carries usable patch text. */
+export function hasUsablePatch(files) {
+    return files.some((file) => typeof file.patch === 'string' && file.patch.length > 0);
+}
 export async function fetchPrFiles(repo, pr, token, ctx) {
     const files = [];
     for (let page = 1; page <= MAX_PR_FILE_PAGES; page++) {
         const batch = (await ghGet(`${resolveGitHost(ctx.env).apiBase}/repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`, token, ctx));
         if (batch === undefined)
             return undefined;
-        files.push(...batch.filter((f) => typeof f.patch === 'string' && f.patch.length > 0));
+        for (const f of batch) {
+            if (typeof f.filename !== 'string' || f.filename === '')
+                continue;
+            files.push({
+                filename: f.filename,
+                ...(typeof f.previous_filename === 'string'
+                    ? { previous_filename: f.previous_filename }
+                    : {}),
+                ...(typeof f.patch === 'string' && f.patch.length > 0 ? { patch: f.patch } : {}),
+            });
+        }
         if (batch.length < 100)
             break;
     }
@@ -260,6 +274,12 @@ export function parseCodeReview(content) {
     const defaultFindings = [];
     try {
         const parsed = JSON.parse(content);
+        const valid = parsed !== null &&
+            typeof parsed === 'object' &&
+            !Array.isArray(parsed) &&
+            (parsed.summary === undefined || typeof parsed.summary === 'string') &&
+            ['pass', 'needs_changes', 'approve'].includes(parsed.verdict ?? '') &&
+            Array.isArray(parsed.findings);
         const validVerdict = ['pass', 'needs_changes', 'approve'].includes(parsed.verdict ?? '')
             ? parsed.verdict
             : Array.isArray(parsed.findings) && parsed.findings.length === 0
@@ -299,6 +319,7 @@ export function parseCodeReview(content) {
             summary: typeof parsed.summary === 'string' ? parsed.summary : undefined,
             verdict: validVerdict,
             findings,
+            valid,
         };
     }
     catch {
@@ -306,6 +327,7 @@ export function parseCodeReview(content) {
             summary: undefined,
             verdict: 'needs_changes',
             findings: defaultFindings,
+            valid: false,
         };
     }
 }

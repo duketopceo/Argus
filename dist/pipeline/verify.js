@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { writeAtomicText } from '../fsutil.js';
+import { normalizeReviewOutcomeRecord } from '../report/health.js';
 import { renderReportHtml, REPORT_HTML } from '../report/html.js';
 import { aggregateLanes, addProviderUsage, emptyLane, emptyUsage, isHeadBindingConclusive, LANE_IDS, LANE_STATUSES, MANIFEST_SCHEMA_VERSION, } from '../report/manifest.js';
 import { addProviderCalls, createBudget, overLimit, } from './budget.js';
@@ -23,6 +24,8 @@ function laneEnd(lane, at = new Date()) {
     return { ...lane, finishedAt: at.toISOString() };
 }
 function reportStatus(code, report, inconclusive) {
+    if (normalizeReviewOutcomeRecord(report?.outcome)?.outcome === 'did-not-run')
+        return 'failed';
     if (report?.skipped === true)
         return 'skipped';
     if (inconclusive)
