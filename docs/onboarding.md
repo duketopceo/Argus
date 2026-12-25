@@ -94,5 +94,5 @@ If you have not merged the onboarding PR, close it and delete the branch; nothin
 - **`could not determine the default branch`**: run `git remote set-head origin --auto`.
 - **`could not create the onboarding branch from origin/<base>`**: run `git fetch origin` and retry.
 - **The review job fails at "Prepare pinned Argus runtime"**: npm 0.5.0 and earlier wrote a workflow with this fault. In both Argus workflow files, change the `duketopceo/Argus/action@...` line to `duketopceo/Argus/action@8a762ab45c49c23c0b8b482cc346385c47d4433f`.
-- **The check fails on a Dependabot or fork pull request**: GitHub does not give those runs your secrets, so Argus has no key. For Dependabot, add `OPENROUTER_API_KEY` to the repository's Dependabot secrets.
+- **A Dependabot or fork pull request gets no review**: GitHub does not give those runs your secrets, so Argus has no key. Depending on the version, the check shows as skipped or failed; a green "skipped" does not mean the code was reviewed. For Dependabot, add `OPENROUTER_API_KEY` to the repository's Dependabot secrets.
 - **Reviews do not start after merging**: confirm the `OPENROUTER_API_KEY` secret exists on the repository and that Actions are enabled.
