@@ -10,12 +10,12 @@ released yet, is in [`CHANGELOG.md`](CHANGELOG.md).
 - `init --pr`, incremental review, `scan`, and `@argus fix`.
 - Agent Zero hand-off (`verify --a0`). It reports `inconclusive` by design,
   because the agent grades its own work.
+- Review policy in `REVIEW.md`, read from the base branch so a pull request
+  cannot loosen its own rules.
 - A self-hosted GitHub App that opens the setup pull request.
 
 **Next**
 
-- Policy loaded from the base branch, so a pull request cannot loosen its own
-  review rules ([#238](https://github.com/duketopceo/Argus/pull/238)).
 - Retry and fallback when a model times out on a large pull request
   ([#240](https://github.com/duketopceo/Argus/issues/240)).
 - Hosted GitHub App: built, waiting for public registration.

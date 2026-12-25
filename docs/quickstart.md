@@ -255,9 +255,9 @@ the sticky Diagnostics fold as
 locally with:
 
 ```bash
-argus protocol show                  # repo's default base
-argus protocol show --base main
-argus protocol show --base main --json
+npx argus-reviewer protocol show                  # repo's default base
+npx argus-reviewer protocol show --base main
+npx argus-reviewer protocol show --base main --json
 ```
 
 If the base commit or `REVIEW.md` blob cannot be read, Argus warns, records
