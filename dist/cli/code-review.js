@@ -1,4 +1,5 @@
 import { parseInstructions, checkRequestTimeoutMs, parseBudgetSetting, applyBudgetSetting, UNCAPPED_WARNING, resolveBlockSeverities, resolveBatchModel, resolveMaxComments, resolveNitsInline } from '../config.js';
+import { effectiveCodeModel } from '../review-model.js';
 import { setLiveDir, debug } from '../debug.js';
 import { defaultExec } from '../detect.js';
 import { fetchPrMeta, fetchCheckRuns } from '../evidence/ci.js';
@@ -36,7 +37,7 @@ import { CliError, toCliError } from '../ui/errors.js';
 import { mkdir } from 'node:fs/promises';
 import { resolve, join, basename } from 'node:path';
 import { parseArgs } from 'node:util';
-export async function cmdCodeReview(args, ctx, deps) {
+export async function cmdCodeReview(args, ctx, deps, internal = {}) {
     const { values } = parseArgs({
         args,
         allowPositionals: true,
@@ -83,6 +84,8 @@ export async function cmdCodeReview(args, ctx, deps) {
         usageError(ctx, 'code-review', '--base cannot be combined with --fixture', 'argus-reviewer code-review --base main');
         return 2;
     }
+    const preloadedReview = internal.preloadedLocalReview;
+    const internalLocalDetail = preloadedReview?.detail;
     // --base reviews the local merge-base..worktree diff with zero GitHub
     // context (U16). diffBase/ARGUS_DIFF_BASE supply the default base only
     // when no PR context exists — that config already feeds flow-lane diff
@@ -97,7 +100,7 @@ export async function cmdCodeReview(args, ctx, deps) {
         tracePr !== '' &&
         baseToken !== undefined &&
         baseToken !== '';
-    const localBaseRef = fixtureDir === undefined
+    const localBaseRef = fixtureDir === undefined && preloadedReview === undefined
         ? baseFlag !== undefined && baseFlag !== ''
             ? baseFlag
             : hasPrContext
@@ -106,21 +109,18 @@ export async function cmdCodeReview(args, ctx, deps) {
                     ? configuredBase
                     : undefined
         : undefined;
+    const localBaseLabel = preloadedReview === undefined ? localBaseRef : preloadedReview.baseLabel;
     const repo = fixtureDir !== undefined
         ? basename(fixtureDir)
-        : localBaseRef !== undefined
+        : localBaseRef !== undefined || preloadedReview !== undefined
             ? basename(ctx.cwd)
             : traceRepo;
     // `||` not `??`: the action renders `pr` as "" on issue_comment events
     // (github.event.pull_request.number is empty), and '' is not nullish.
-    const pr = fixtureDir !== undefined || localBaseRef !== undefined ? '0' : tracePr;
+    const pr = fixtureDir !== undefined || localBaseRef !== undefined || preloadedReview !== undefined
+        ? '0'
+        : tracePr;
     const token = baseToken;
-    // ARGUS_CODE_MODEL is an operator surface (workflow/plugin env) and wins
-    // over checkout config — in the untrusted lane it is the only way to pick
-    // the review model, since PR-controlled config never executes.
-    const envCodeModel = ctx.env.ARGUS_CODE_MODEL?.trim();
-    if (envCodeModel !== undefined && envCodeModel !== '')
-        config.code_model = envCodeModel;
     // ARGUS_REVIEW_PROFILES (comma-separated lens names) follows the same
     // operator-env pattern as ARGUS_CODE_MODEL — the only way to pick lenses
     // in the untrusted lane.
@@ -187,7 +187,9 @@ export async function cmdCodeReview(args, ctx, deps) {
         }
         config.review.requestTimeoutMs = ms;
     }
-    const model = config.code_model ?? config.model;
+    // ARGUS_CODE_MODEL is an operator surface and wins over checkout config;
+    // preflight shares this resolver so it validates the model review runs.
+    const model = effectiveCodeModel(config, ctx.env);
     const runNonce = runNonceFrom(ctx.env);
     debug('code-review', `repo=${repo ?? 'none'} pr=${pr ?? 'none'} model=${model} budget=${config.codeReviewBudgetUsd ?? 'UNCAPPED'}`);
     // Declared before `skip` so the empty-diff skip report can carry the
@@ -210,13 +212,17 @@ export async function cmdCodeReview(args, ctx, deps) {
         outcome,
         model,
         budgetExceeded: false,
-        headBinding: classifyHeadBinding(undefined, undefined, fixtureDir !== undefined ? 'fixture' : localBaseRef !== undefined ? 'local' : 'github'),
+        headBinding: classifyHeadBinding(undefined, undefined, fixtureDir !== undefined
+            ? 'fixture'
+            : localBaseRef !== undefined || preloadedReview !== undefined
+                ? 'local'
+                : 'github', internalLocalDetail !== undefined ? { localDetail: internalLocalDetail } : {}),
         ...(extra?.diffRange !== undefined
             ? { diffRange: extra.diffRange }
             : localReview !== undefined && !('error' in localReview)
                 ? {
                     diffRange: {
-                        base: localBaseRef,
+                        base: localBaseLabel,
                         baseSha: localReview.meta.baseSha,
                         headSha: localReview.meta.headSha,
                     },
@@ -224,6 +230,7 @@ export async function cmdCodeReview(args, ctx, deps) {
                 : {}),
         ...(extra?.reviewedHeadSha !== undefined ? { reviewedHeadSha: extra.reviewedHeadSha } : {}),
         ...(extra?.incremental !== undefined ? { incremental: extra.incremental } : {}),
+        ...(extra?.skipReason !== undefined ? { skipReason: extra.skipReason } : {}),
         ...(runNonce !== undefined ? { runNonce } : {}),
     });
     const skip = async (reason, outcome, extra) => {
@@ -232,7 +239,7 @@ export async function cmdCodeReview(args, ctx, deps) {
         await writeAtomicJson(codeReviewPath, minimalReport(reason, outcome, extra));
         return 0;
     };
-    if (fixtureDir === undefined && localBaseRef === undefined) {
+    if (fixtureDir === undefined && localBaseRef === undefined && preloadedReview === undefined) {
         if (!repo || !pr) {
             return await skip('missing repo/pr in trace; pass --base <ref> or set diffBase to review the local diff', { outcome: 'did-not-run', cause: 'runtime error' });
         }
@@ -244,14 +251,20 @@ export async function cmdCodeReview(args, ctx, deps) {
     if (fixture !== undefined && 'skipped' in fixture) {
         return await skip(`fixture: ${fixture.skipped}`, { outcome: 'did-not-run', cause: 'runtime error' });
     }
+    const localExec = deps.exec ?? defaultExec;
+    const localExcludeDirs = [liveDir, reportDir];
     localReview =
-        localBaseRef !== undefined
-            ? await loadLocalDiff(ctx.cwd, localBaseRef, deps.exec ?? defaultExec, {
-                excludeDirs: [liveDir, reportDir],
-            })
-            : undefined;
+        preloadedReview !== undefined
+            ? preloadedReview.result
+            : localBaseRef !== undefined
+                ? await loadLocalDiff(ctx.cwd, localBaseRef, localExec, {
+                    excludeDirs: localExcludeDirs,
+                })
+                : undefined;
     if (localReview !== undefined && 'error' in localReview) {
-        usageError(ctx, 'code-review', localReview.error, `argus-reviewer code-review --base ${localBaseRef}`);
+        usageError(ctx, 'code-review', localReview.error, localBaseRef !== undefined
+            ? `argus-reviewer code-review --base ${localBaseRef}`
+            : 'argus-reviewer code-review');
         return 2;
     }
     // Narrowed: fixture mode sets both; the guards above return early in
@@ -287,7 +300,7 @@ export async function cmdCodeReview(args, ctx, deps) {
         for (const alert of capsVerdict.alerts)
             ctx.err(`warning: ${alert}`);
         if (capsVerdict.stop !== undefined) {
-            return await skip(capsVerdict.stop, { outcome: 'did-not-run', cause: 'runtime error' });
+            return await skip(capsVerdict.stop, { outcome: 'did-not-run', cause: 'runtime error' }, { skipReason: 'budget-cap' });
         }
     }
     // PR metadata resolves before the file fetch — U4 needs headSha to verify
@@ -353,7 +366,7 @@ export async function cmdCodeReview(args, ctx, deps) {
         return await skip(incremental?.since !== undefined
             ? `no file changes since last reviewed head ${incremental.since.slice(0, 8)}`
             : localReview !== undefined
-                ? `no diff vs base ${localBaseRef}`
+                ? `no diff vs base ${localBaseLabel}`
                 : 'no reviewable diff', { outcome: 'skipped-by-design', reason: 'empty diff' }, {
             ...(prMetaEarly?.headSha !== undefined && fixture === undefined && localReview === undefined
                 ? {
@@ -376,7 +389,7 @@ export async function cmdCodeReview(args, ctx, deps) {
     stage(fixture !== undefined
         ? `fixture mode — ${allFiles.length} changed file(s) from ${basename(fixtureDir)}`
         : localReview !== undefined
-            ? `local diff - ${allFiles.length} changed file(s) vs ${localBaseRef}`
+            ? `local diff - ${allFiles.length} changed file(s) vs ${localBaseLabel}`
             : incremental?.since !== undefined
                 ? `${allFiles.length} changed file(s) since ${incremental.since.slice(0, 8)}`
                 : `fetched ${allFiles.length} changed file(s)`);
@@ -421,7 +434,7 @@ export async function cmdCodeReview(args, ctx, deps) {
     let spendJournaled = false;
     let reportWritten = false;
     try {
-        const client = createClient(deps, config, ctx);
+        const client = createClient(deps, config, ctx, internal.apiKey);
         // U9 — read-only, index-gated repo-context tools (opt-in). Realtime
         // path only: the async Batch API cannot interleave tool turns, so a
         // batched review gets none. `issue_comment` checkouts are base-ref
@@ -444,7 +457,9 @@ export async function cmdCodeReview(args, ctx, deps) {
         // baseline check; the same resolved promise feeds evidence + binding.
         const checkoutShaPromise = fixture !== undefined
             ? Promise.resolve(undefined)
-            : readCheckoutSha(ctx.cwd, deps.exec ?? defaultExec);
+            : localReview !== undefined
+                ? Promise.resolve(localReview.meta.headSha === 'unborn' ? undefined : localReview.meta.headSha)
+                : readCheckoutSha(ctx.cwd, deps.exec ?? defaultExec);
         const allFindings = [];
         const allCalls = [];
         let totalTokens = 0;
@@ -463,7 +478,7 @@ export async function cmdCodeReview(args, ctx, deps) {
                 ledger.flagBudgetExceeded();
             }
         };
-        const apiKey = ctx.env.OPENROUTER_API_KEY;
+        const apiKey = internal.apiKey ?? ctx.env.OPENROUTER_API_KEY;
         const decisionClient = config.decisionModel !== undefined && apiKey !== undefined && apiKey !== ''
             ? new DecisionClient({
                 apiKey,
@@ -878,7 +893,7 @@ export async function cmdCodeReview(args, ctx, deps) {
         // evidence linkage here.
         const prMeta = await prMetaPromise;
         const checkoutSha = await checkoutShaPromise;
-        const headBinding = classifyHeadBinding(prMeta?.headSha, checkoutSha, fixture !== undefined ? 'fixture' : localReview !== undefined ? 'local' : 'github');
+        const headBinding = classifyHeadBinding(prMeta?.headSha, checkoutSha, fixture !== undefined ? 'fixture' : localReview !== undefined ? 'local' : 'github', internalLocalDetail !== undefined ? { localDetail: internalLocalDetail } : {});
         stage(`head binding — ${headBinding.status}: ${headBinding.detail}`);
         // U8 — deterministic ruleset lane: pure rules over the local
         // merge-base diff — the PR-files API `patch` omits large/binary
@@ -1261,7 +1276,7 @@ export async function cmdCodeReview(args, ctx, deps) {
             ...(localReview !== undefined
                 ? {
                     diffRange: {
-                        base: localBaseRef,
+                        base: localBaseLabel,
                         baseSha: localReview.meta.baseSha,
                         headSha: localReview.meta.headSha,
                     },

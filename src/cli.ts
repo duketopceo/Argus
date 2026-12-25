@@ -2,6 +2,7 @@
 import { cmdCache } from './cli/cache.js'
 import { cmdCodeReview } from './cli/code-review.js'
 import { cmdDelegate } from './cli/delegate.js'
+import { cmdDoctor } from './cli/doctor.js'
 import { cmdIndex } from './cli/index.js'
 import { cmdInit } from './cli/init.js'
 import { cmdMention } from './cli/mention.js'
@@ -82,6 +83,8 @@ async function dispatch(argv: string[], ctx: Ctx, deps: CliDeps): Promise<number
       return cmdScan(rest, ctx, deps)
     case 'init':
       return cmdInit(rest, ctx, deps)
+    case 'doctor':
+      return cmdDoctor(rest, ctx, deps)
     default:
       usageError(ctx, undefined, `unknown command: ${cmd}`)
       return 2
