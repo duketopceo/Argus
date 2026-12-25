@@ -178,9 +178,9 @@ describe('code-review — incremental baseline', () => {
   it('honors a verified baseline: covers only base..head, names the range', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'argus-inc-'))
     const reportDir = join(cwd, 'report')
-    const checkout = await materializeRepo(cwd, reportDir)
+    const headSha = await materializeRepo(cwd, reportDir)
     const seen = stubGitHub({
-      headSha: checkout,
+      headSha,
       stickyBody: STICKY(PREV),
       reviewedStatus: true,
       compareStatus: 'ahead',
@@ -191,11 +191,11 @@ describe('code-review — incremental baseline', () => {
     expect(code).toBe(0)
     // The incremental diff came from compare — the pulls/files endpoint never ran.
     expect(seen.some((u) => u.includes('/pulls/1/files'))).toBe(false)
-    expect(seen.some((u) => u.includes(`/compare/${PREV}...${checkout}`))).toBe(true)
+    expect(seen.some((u) => u.includes(`/compare/${PREV}...${headSha}`))).toBe(true)
     const report = JSON.parse(await readFile(join(reportDir, 'code-review.json'), 'utf8'))
     expect(report.incremental).toEqual({ since: PREV, commits: 2 })
-    expect(report.diffRange).toEqual({ base: 'last-reviewed', baseSha: PREV, headSha: checkout })
-    expect(report.reviewedHeadSha).toBe(checkout)
+    expect(report.diffRange).toEqual({ base: 'last-reviewed', baseSha: PREV, headSha })
+    expect(report.reviewedHeadSha).toBe(headSha)
     expect(client.calls.length).toBeGreaterThan(0)
     const prompt = JSON.stringify(client.calls.map((c) => c.messages))
     expect(prompt).toContain('src/new.ts')
@@ -305,14 +305,14 @@ describe('code-review — incremental baseline', () => {
   it('no marker on the sticky: full diff, no rejection record', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'argus-inc-'))
     const reportDir = join(cwd, 'report')
-    const checkout = await materializeRepo(cwd, reportDir)
-    stubGitHub({ headSha: checkout, stickyBody: '<!-- argus-reviewer -->\n### Argus: passed\n' })
+    const headSha = await materializeRepo(cwd, reportDir)
+    stubGitHub({ headSha, stickyBody: '<!-- argus-reviewer -->\n### Argus: passed\n' })
     const client = new StubClient([{ content: PASS }])
     const code = await runReview(cwd, reportDir, client)
     expect(code).toBe(0)
     const report = JSON.parse(await readFile(join(reportDir, 'code-review.json'), 'utf8'))
     expect(report.incremental).toBeUndefined()
-    expect(report.reviewedHeadSha).toBe(checkout)
+    expect(report.reviewedHeadSha).toBe(headSha)
   })
 
   it.each([
