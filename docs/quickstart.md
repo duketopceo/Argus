@@ -4,6 +4,9 @@ Only want pull request reviews? The two commands in the [README](../README.md#in
 are enough. This page covers browser tests, a workflow written by hand, and every
 review option. Argus runs with your own OpenRouter key.
 
+This page describes `main`. Options listed under "Unreleased" in the
+[changelog](../CHANGELOG.md) are not in the npm package until its next release.
+
 ## 1. Install
 
 ```bash
@@ -104,7 +107,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install chromium
-      - uses: duketopceo/Argus/action@27887be6438ad284566073835939210edc4cdeb8 # v0.5.0
+      - uses: duketopceo/Argus/action@8a762ab45c49c23c0b8b482cc346385c47d4433f # v0.5.0+install-fix
         with:
           openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
 ```

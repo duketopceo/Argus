@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# qc.sh — mechanical QC gate per craft-and-launch-research.md §C.4.
+# qc.sh — mechanical QC gate.
 # Checks: H.264 High yuv420p, 60 fps, <140s, audio loudness when an audio
 # stream exists (-14 LUFS / -1 dBTP target — reported, not hard-failed),
 # plus an 8-frame contact sheet to eyeball for secrets/notifications.

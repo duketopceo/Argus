@@ -17,7 +17,7 @@ is not released yet is under "Unreleased" in [`CHANGELOG.md`](CHANGELOG.md).
 - Hosted GitHub App: built, waiting for public registration.
 - Spend alerts and caps across a whole organization
   ([#22](https://github.com/duketopceo/Argus/issues/22)). Per-run and per-host
-  caps already work.
+  caps are on `main`.
 - GitHub Enterprise Server and GitLab
   ([#23](https://github.com/duketopceo/Argus/issues/23)).
 

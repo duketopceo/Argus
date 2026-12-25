@@ -65,6 +65,9 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
   (#181).
 
 ### Fixed
+- **New installs** — `init` pins an action commit that can install its own CLI.
+  Workflows written by npm 0.5.0 and earlier fail at "Prepare pinned Argus
+  runtime"; `docs/onboarding.md` has the one-line repair.
 - Review prompt suppresses meta-diff cross-reference hallucinations (#184).
 - Action bootstraps the pinned ref with `npm ci --omit=dev`; `prepare`/`tsc`
   had broken installs (#179).

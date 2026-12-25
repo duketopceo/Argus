@@ -15,8 +15,11 @@ Plain `argus-reviewer init` (writes the files into your working tree) remains th
 Run from a checkout of the repository you want to onboard. You need `git` and the GitHub CLI, authenticated (`gh auth login`).
 
 ```bash
-npx -p argus-reviewer-e2e argus-reviewer init --pr
+npx -y github:duketopceo/Argus init --pr
 ```
+
+This runs the current `main`. The npm package has the same command, but its
+latest version, 0.5.0, writes a workflow that fails before the review starts.
 
 Options:
 
@@ -90,4 +93,6 @@ If you have not merged the onboarding PR, close it and delete the branch; nothin
 - **Branch already exists**: if an open PR exists for the branch, the command prints it and stops. If only the branch exists on the remote, it reuses the branch and opens the PR. If it exists only locally, it pushes it and opens the PR. Use `--branch <name>` to pick a different one.
 - **`could not determine the default branch`**: run `git remote set-head origin --auto`.
 - **`could not create the onboarding branch from origin/<base>`**: run `git fetch origin` and retry.
+- **The review job fails at "Prepare pinned Argus runtime"**: npm 0.5.0 and earlier wrote a workflow with this fault. In both Argus workflow files, change the `duketopceo/Argus/action@...` line to `duketopceo/Argus/action@8a762ab45c49c23c0b8b482cc346385c47d4433f`.
+- **The check fails on a Dependabot or fork pull request**: GitHub does not give those runs your secrets, so Argus has no key. For Dependabot, add `OPENROUTER_API_KEY` to the repository's Dependabot secrets.
 - **Reviews do not start after merging**: confirm the `OPENROUTER_API_KEY` secret exists on the repository and that Actions are enabled.

@@ -231,7 +231,7 @@ decisions below and does not describe today's surfaces.*
 | S3 | Check run / commit status | `action/sticky-comment.cjs:1094-1150` | GitHub checks API text | Every consumer |
 | S4 | CLI output + help | `src/cli.ts` (USAGE at :128, init at :2886-2943), `src/log.ts` | Plain text, `[level] msg`, no color, no TTY detection | Every consumer |
 | S5 | Report files | `src/report/run.ts`, `junit.ts`, `manifest.ts` | JSON / JUnit XML. No human-readable HTML report | Consumers (artifacts) |
-| S6 | Electron dashboard | `electron/index.html`, `renderer.js`, `main.mjs`, `preload.mjs` | Vanilla DOM, inline CSS, GitHub Primer dark hexes, all monospace | Maintainer only (not shipped) |
+| S6 | Electron dashboard | `electron/ui/index.html`, `renderer.js`, `main.mjs`, `preload.mjs` | Vanilla DOM, inline CSS, GitHub Primer dark hexes, all monospace | Maintainer only (not shipped) |
 | S7 | TUI `watch` | `scripts/watch.mjs`, `scripts/collect.mjs`, `scripts/tail-live.mjs` | Raw ANSI, fixed 100 columns, full clear on every render | Maintainer only (not shipped) |
 | S8 | README / npm page | `README.md`, `docs/quickstart.md` | Markdown, shields badges, one PNG, one GIF | Adopters |
 | S9 | Social preview | `docs/assets/social.png` | Static PNG | Link unfurls |
@@ -275,7 +275,7 @@ were made and the eval button was stubbed.
 | F4 | **Redundant inline-comment preamble.** "argus-reviewer bug: L19: 🔴 bug: …". The tool name, severity, line and severity again come before the actual sentence. "CI evidence: no repo index — run argus-reviewer index first" repeats on every comment. | `src/cli.ts:1545-1551`; a captured pull request | P0 |
 | F5 | **README and docs describe surfaces consumers can't run** (`npm run watch`, `npm run app`). | `README.md:34,119`, `package.json` `files` | P0 (expectation) |
 | F6 | **One click spends real money.** "run eval" (dashboard) and `e` (TUI) launch `evals/run.mjs` against OpenRouter with no confirmation, estimate or budget readout. | `electron/renderer.js:330`, `scripts/watch.mjs:236` | P1 |
-| F7 | **The dashboard borrows GitHub's identity.** `--bg #0d1117`, `--panel #161b22`, `--border #30363d` are Primer dark tokens verbatim. The UI reads as a GitHub skin with a stray purple eye. There's no Argus identity anywhere. | `electron/index.html:8-11` | P1 |
+| F7 | **The dashboard borrows GitHub's identity.** `--bg #0d1117`, `--panel #161b22`, `--border #30363d` are Primer dark tokens verbatim. The UI reads as a GitHub skin with a stray purple eye. There's no Argus identity anywhere. | `electron/ui/index.html:8-11` | P1 |
 | F8 | **Dashboard information architecture is maintainer-centric.** Evals, journals and workflow runs of the Argus repo itself share equal weight with run evidence. Eval markdown renders as raw text with table pipes. Workflow titles truncate to "fe…". The sparkline is a fixed 520×60 canvas, not DPR-aware, with hard-coded hexes. | Screenshot, `renderer.js:70-90` | P1 |
 | F9 | **There is no evidence viewer.** The product's core claim is "screenshots, video, probes", yet every surface shows file paths (`reports/flow-lane.json`, `- video: path`) instead of the evidence itself. | `comment.ts:evidenceRows`, `renderer.js:renderInspector` | P1 |
 | F10 | **TUI mechanics.** Fixed `MAX_W = 100` ignores terminal width. A full `\x1b[2J` clear on every render causes flicker. There's no alternate screen buffer. Ages print as `1366m`. There's no lane selection or inspector parity with the dashboard. | `scripts/watch.mjs:12, 226` | P1 |
@@ -294,7 +294,7 @@ were made and the eval button was stubbed.
 | Path | Type | Verdict | Notes |
 |---|---|---|---|
 | `docs/assets/social.png` | 1280×640 PNG, social card | **Redo** | Generic "dark card with mono type" template. It uses an OS emoji eyeball (`👁`-style raster) as the logo, an olive/khaki accent that appears nowhere else, a faint grid and a corner glow (AI-tell decoration), and a fabricated-looking "12 flows · $0.00" strip. JetBrains Mono everywhere. |
-| `electron/index.html` `◉` glyph | Unicode "logo" | **Replace** | Purple, off-palette, not a mark. |
+| `electron/ui/index.html` `◉` glyph | Unicode "logo" | **Replace** | Purple, off-palette, not a mark. |
 | Electron app icon | none | **Missing** | Default Electron atom in dock/taskbar. |
 | Status glyphs `✓ ✗ — ⛔ ⚠ ~` | Unicode in `viewmodel.ts` | **Keep as terminal fallback, redesign primary** | Reasonable, but `⛔`/`⚠` are emoji-presentation on many fonts and render as color pictographs. `~` is weak for "inconclusive". |
 | Comment emoji set | Unicode emoji | **Replace** | F2. |

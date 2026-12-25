@@ -23,13 +23,13 @@ Came for the eye? [It's down here](#the-eye).
 You need Node 20.19 or later, `git`, the [GitHub CLI](https://cli.github.com) (`gh auth login`) and an OpenRouter key. In your repository:
 
 ```bash
-npx -p argus-reviewer-e2e argus-reviewer init --pr
+npx -y github:duketopceo/Argus init --pr
 gh secret set OPENROUTER_API_KEY
 ```
 
-The first command opens a pull request with the workflows, a config and a smoke test. The second asks for your key and stores it as a repository secret. Merge the pull request, and every one after it gets a review.
+The first command opens a pull request with the workflows, a config and a smoke test. The second asks for your key and stores it as a repository secret. Merge the pull request, and later ones from branches in your repository get a review. GitHub does not share secrets with pull requests from forks or Dependabot, so Argus cannot review those by default.
 
-`init --pr` never overwrites a file and never reads your key. To write the files yourself instead, run `npm i -D argus-reviewer-e2e` and then `npx argus-reviewer init`. Options, defaults and what is sent to the model provider: [`docs/onboarding.md`](docs/onboarding.md).
+`init --pr` never overwrites a file and never reads your key. To get the files in your working tree without a pull request, leave out `--pr`. Options, defaults and what is sent to the model provider: [`docs/onboarding.md`](docs/onboarding.md).
 
 <img src="docs/assets/demo/init.gif" width="1100" alt="Terminal: argus-reviewer init writes the config, a smoke test and two workflow files, then checks the environment. The OpenRouter key is reported as not set, Playwright chromium is found, and the default lane is code review." />
 
@@ -44,24 +44,24 @@ One comment that updates on every push:
 
 - **Verdict:** approve or needs changes, with each finding linked to a source line.
 - **Inline comments:** sorted by severity. Many carry a fix you apply in one click.
-- **Proof:** each finding says whether it is suspected or reproduced. Only a reproduced or independently confirmed bug can request changes.
+- **Proof:** a finding is marked suspected until something backs it up. Only a bug that a second model rates as likely, or that a test reproduced, can request changes. The reproducing tests are off by default.
 - **Cost:** what ran, what did not and why, and what the model calls cost.
 
-It is a comment, not a GitHub review, so it does not satisfy a required-approval rule. To change that, see [`docs/approval-token.md`](docs/approval-token.md).
+Inline comments arrive as a GitHub review, which can request changes. Argus never approves a pull request unless you set that up: [`docs/approval-token.md`](docs/approval-token.md).
 
 ## Cost
 
-Argus is free. You pay OpenRouter for model calls, and GitHub for Actions minutes if your plan charges for them. The review above cost **$0.000739**. Each run stops at $1.00 unless you change `budgetUsd`.
+Argus is free. You pay OpenRouter for model calls, and GitHub for Actions minutes if your plan charges for them. The review above cost **$0.000739**. Each kind of check stops at $1.00 per run unless you change `budgetUsd`.
 
 ## Test your app in a browser
 
-This part is optional. Record a flow once, then replay it on every run. It needs a browser, your app running, and `OPENROUTER_API_KEY` in your shell for the recording:
+This part is optional. Record a flow (a series of steps in your app) once, then replay it on every run. It needs a browser, your app running, and `OPENROUTER_API_KEY` in your shell for the recording:
 
 ```bash
 npm i -D argus-reviewer-e2e
 npx playwright install chromium
 npx argus-reviewer record "add an item and check out" --url http://localhost:3000
-npx argus-reviewer run
+npx argus-reviewer run --url http://localhost:3000
 ```
 
 A replay that still matches the page makes no model call and costs $0:
@@ -89,16 +89,18 @@ import { defineConfig } from 'argus-reviewer-e2e'
 export default defineConfig({
   code_model: 'deepseek/deepseek-v4-flash',       // reviews the diff
   model: 'google/gemini-2.5-flash-lite',          // reads the page in browser tests
-  escalation_model: 'moonshotai/kimi-k2.5',       // takes over when the first model struggles
+  escalation_model: 'moonshotai/kimi-k2.5',       // backup for `model` in browser tests
   budgetUsd: 1.0,                                 // cap per run in USD; 0 = no cap
 })
 ```
 
-Every option: [`src/config.ts`](src/config.ts). Large pull requests, batch mode, model choice and review rules: [`docs/quickstart.md`](docs/quickstart.md).
+Every option: [`src/config.ts`](src/config.ts). Large pull requests, model choice and review rules: [`docs/quickstart.md`](docs/quickstart.md).
 
 ## Security
 
-Argus treats pull request content as hostile. Untrusted checkouts never execute config code, fork PRs are gated behind the `argus-probe` label, secrets are filtered from model input and comment output, and the probe sandbox runs with no network and a read-only filesystem. Threat model: [`SECURITY.md`](SECURITY.md).
+Argus treats pull request content as hostile. In a pull request run it never executes config code from the branch. The optional tests that reproduce a bug run in a sandbox with no network, and only trusted authors or a label can start them on a fork.
+
+The diff goes to your model provider as it is, including any secret someone committed. Detected secrets are masked in what Argus posts. Threat model: [`SECURITY.md`](SECURITY.md).
 
 ## The eye
 
@@ -106,7 +108,7 @@ Argus treats pull request content as hostile. Untrusted checkouts never execute 
 
 In Greek myth, Argus was the watchman with a hundred eyes. Hera moved them to the peacock's tail.
 
-The eye is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. It plays for three seconds when `argus-reviewer init` finishes, and any key skips it. It is on `main` now and reaches npm with the next release. To see it today, in a color terminal of at least 60x20:
+The eye is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. The clip is a longer showreel. When `argus-reviewer init` finishes, the same eye plays for three seconds without the peacock tail, and any key skips it. It is on `main` now and reaches npm with the next release. To see it today, in a color terminal of at least 60x20:
 
 ```bash
 mkdir eye && cd eye
