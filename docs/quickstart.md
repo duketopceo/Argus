@@ -17,7 +17,7 @@ import { defineConfig } from 'argus-reviewer-e2e'
 
 export default defineConfig({
   model: 'google/gemini-2.5-flash-lite',
-  escalation_model: 'anthropic/claude-sonnet-4',
+  escalation_model: 'moonshotai/kimi-k2.5',
   code_model: 'deepseek/deepseek-v4-flash',
   budgetUsd: 1.0,   // per-run cap in USD (built-in default 1; 0 = unlimited, logs a warning)
   target: {
@@ -89,7 +89,7 @@ permissions:
 
 jobs:
   review:
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -98,7 +98,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install chromium
-      - uses: duketopceo/Argus/action@main
+      - uses: duketopceo/Argus/action@27887be6438ad284566073835939210edc4cdeb8 # v0.5.0
         with:
           openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
 ```

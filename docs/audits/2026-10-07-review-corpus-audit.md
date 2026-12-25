@@ -2,7 +2,6 @@
 title: "Review corpus audit — what Argus actually posts on its own PRs"
 type: audit
 date: 2026-10-07
-origin: plan docs/plans/2026-10-07-1900-feat-review-polish-scale-plan.md (U1)
 method: gh api pull-comments across all 92 PRs; classification by severity marker + path
 ---
 

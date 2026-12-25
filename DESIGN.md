@@ -1,7 +1,7 @@
 ---
 version: 0.2-draft
 name: Argus design system ("Ocellus")
-status: implemented. Comment grammar, glyph vocabulary, brand assets, and the CLI, TUI, desk, report and launch-video surfaces ship via the Ocellus program (docs/plans/2026-10-02-2316-feat-ocellus-redesign-plan.md).
+status: implemented. Comment grammar, glyph vocabulary, brand assets, and the CLI, TUI, desk, report and launch-video surfaces ship via the Ocellus program.
 date: 2026-10-02
 updated: 2026-12-25 (one eye, §0.1)
 description: >
@@ -79,13 +79,7 @@ motion:
 > ([Wikipedia](https://en.wikipedia.org/wiki/Argus_Panoptes),
 > [Theoi](https://theoi.com/Gigante/GiganteArgosPanoptes.html))
 
-This document covers phase 1 only: research and a spec. It follows the
-`refero-design` method (research first, reference lock, decision ledger,
-anti-averaging) and the `design-taste-frontend` redesign protocol (audit before
-touching, dials, AI-tell gates). The Refero MCP tools were not configured in
-this environment. Research used the bundled craft references, the
-`awesome-design-md` corpus (Linear, Sentry, ClickHouse, Warp), live web sources
-(cited inline and in §12), and headless screenshots of the real dashboard.
+Section 0.1 is the short version. Sections 5 to 10 are the full spec.
 
 ---
 
@@ -274,7 +268,7 @@ were made and the eval button was stubbed.
 
 | Rank | Finding | Evidence | Severity |
 |---|---|---|---|
-| F1 | **The README demo GIF ends on unrelated personal tooling.** The last ~25% of `docs/assets/demo.gif` shows unrelated personal terminal tooling (a secrets-manager help screen and an import command). A desktop notification toast ("Gho… dev") overlaps the first frames. This leaks private workflow, and it's the first thing adopters watch. | Frames 180-217 of `docs/assets/demo.gif` (1100×487, 218 frames, 18.2s) | P0 (trust/privacy) |
+| F1 | **The README demo recording was not clean.** It came from a live terminal and ended on unrelated screens. | Replaced by scripted recordings (A12) | P0 |
 | F2 | **Three competing icon vocabularies in one comment.** Lane emoji (`✅❌⚪⛔⚠️🟡`), verdict emoji (`✅👍🔴`), severity emoji (`🐛⚠️💡❓`), and decorative section emoji (`📝📒💰🔧🔭📂🚥✨🧠🧭🧪`). `⚠️` means both "unavailable" and "risk". `✅` means passed, approve, and "budget OK". | `action/sticky-comment.cjs:84-85, 249-456, 482, 520` | P0 |
 | F3 | **Internal codenames leak into user copy.** "Jev unavailable", "triage unadjudicated", HTTP codes ("REQUEST_CHANGES downgraded to COMMENT — 422"), requirement IDs in comments. | `sticky-comment.cjs:545, 995`; pr31 screenshot | P0 |
 | F4 | **Redundant inline-comment preamble.** "argus-reviewer bug: L19: 🔴 bug: …". The tool name, severity, line and severity again come before the actual sentence. "CI evidence: no repo index — run argus-reviewer index first" repeats on every comment. | `src/cli.ts:1545-1551`; `demo/pr31-review-surface/pr31-conversation.png` | P0 |
@@ -308,7 +302,7 @@ were made and the eval button was stubbed.
 | Comment emoji set | Unicode emoji | **Replace** | F2. |
 | `action/action.yml` branding | none | **Missing** | Marketplace allows only a Feather icon name plus one of 8 colors. Use `icon: eye`, `color: blue`. |
 | Fonts | system mono stacks only | **Missing** | No brand type anywhere. |
-| Favicon / web icons | none | **Missing** | Needed only if a docs site or `desk` web UI ships (§8). |
+| Favicon / web icons | none | **Missing** | Needed only if a docs site or `desk` web UI ships. |
 | OG image per docs page | none | **Missing (P2)** | Only if a docs site ships. |
 | Empty-state / loading art | none | **Missing** | |
 | `tests/fixtures/*.html` | Test pages | **Keep, out of scope** | Fixtures must stay plain. They are vision-model targets, and redesigning them changes eval baselines. |
@@ -329,7 +323,7 @@ marks. Masters live in `assets/brand/` (new), with exports in
 | A4 | **Evidence-strength glyphs (4)** | The `suspected → corroborated → exercised → reproduced` ladder as a 4-notch tally: notches filled left to right, mono, 12×12. This is what turns "proven vs guessed" into something you can read at a glance. | Hand SVG + Unicode fallback (`▱▱▱▱`, `▰▱▱▱` … `▰▰▰▰`). | P0 |
 | A5 | **Severity glyphs (4)**: bug, risk, nit, question | Geometric, not pictographic (no bug insect, no light bulb). bug = filled diamond. risk = outlined diamond with a center dot. nit = small open circle. question = open square. Shape-only distinction, and color is optional. | Hand SVG + Unicode fallback (`◆ ◈ ○ □`). | P0 |
 | A6 | **Lane glyphs (4)**: review, flow, app, a0 | review = two stacked diff lines with a margin bar. flow = three dots joined by a path. app = window frame with a cursor notch. a0 = a box with an arrow leaving it (delegation). Same 1.5 stroke system as A3. | Hand SVG. | P1 |
-| A7 | **UI chrome icons** (refresh, search, filter, settings, external, copy, chevrons, close, play, keyboard, ~20 total) | Commodity glyphs drawn on the same grid and stroke as A3 so the whole UI shares one hand. *Open question Q4:* taking these from Phosphor Regular 1.5 instead would save about 2 days with no brand cost. | Hand SVG, or Phosphor as the documented exception. | P1 |
+| A7 | **UI chrome icons** (refresh, search, filter, settings, external, copy, chevrons, close, play, keyboard, ~20 total) | Commodity glyphs drawn on the same grid and stroke as A3 so the whole UI shares one hand. | Hand SVG, or Phosphor as the documented exception. | P1 |
 | A8 | **App icon** (desktop/desk app) | The alert-glance mark in `on-accent` on a cobalt (`#2343F5`) squircle field. The eye interior takes one value step down (`#1B30E5`), not a gradient or gloss. Sizes: 1024 master, `.icns`, `.ico` (16-256), Linux 512/256/128 PNG. | Hand SVG exported by `scripts/build-brand.mjs`. | P1 |
 | A9 | **Favicon set** (only if web `desk` or docs site ships) | `favicon.svg` with an internal `@media (prefers-color-scheme: dark)` swap, `favicon-32.png`, `apple-touch-icon.png` 180, `icon-512.png`, and a maskable variant with a 20% safe zone. | Exported from A1/A8. | P2 |
 | A10 | **Social preview 1280×640** | Not a "dark card with a logo". Use a **real redesigned verdict comment**, rendered and cropped at 2x, occupying the right 58%. The left side has the lockup and one line: "Reviews your PR, runs your app, shows the receipts." The bottom-left carries the spend figure from that real run in Martian Mono. No grid texture, no glow, no fabricated counts. Canvas `dark.canvas`. | Playwright render of an HTML template (`assets/brand/social.html`) fed by a recorded fixture manifest, so it can be regenerated. | P0 |
@@ -338,7 +332,7 @@ marks. Masters live in `assets/brand/` (new), with exports in
 | A13 | **Empty-state illustrations (4)** | Monoline, same stroke as A3, max 2 tones (ink-3 + accent), 160×120. (1) "No runs yet": a closed eye over a blank ledger line. (2) "No OpenRouter key": an eye with an unthreaded key tick. (3) "Nothing to heal": an open eye over a level line. (4) "Manifest unreadable": an eye over a torn ledger edge. Each one pairs with a command to copy. | Hand SVG. | P1 |
 | A14 | **Motion assets** | (a) **Scan**: while a lane runs, the pupil drifts along the iris ring (1.6 s loop, ease-in-out). (b) **Blink-to-state**: when a lane resolves, the lid closes and reopens into the final status glyph (260 ms). (c) **Terminal spinner**: 4 frames `◌ ◍ ◎ ◉` at 120 ms. (d) **Tally tick** when the cost ledger increments (the number rolls, 180 ms). (e) **Idle glance**: the full mark rests, glances left, glances right and blinks once every 7.2 s (ease-in-out). Reduced-motion fallbacks: static half-lid for running, an instant swap for resolve, and no animation on the mark. | SVG + CSS keyframes (no Lottie, no JS animation library). The mark idle source is Blood in `assets/brand/eye-motion/`; its generated CSS is committed as `motion.css` and inlined only into full-mark exports. Terminal frames in code. | P1 |
 | A15 | **Type assets** | Self-hosted, subset WOFF2 of Schibsted Grotesk (wght 400-700 + italic 400) and Martian Mono (wght 400-600, wdth 87.5-100), with OFL license files. Latin + Latin-1 + arrows/box-drawing for Mono. | `glyphhanger`/`pyftsubset`. Budget in §10. | P1 |
-| A16 | **Comment glyph images** (experiment) | **Dropped (§0.1): comments stay text only.** Was: optional SVG versions of A3/A4 hosted at a tag-pinned `raw.githubusercontent.com/duketopceo/Argus/<tag>/assets/brand/glyphs/*.svg` and embedded with `<img height="14" alt="passed">`. They appear only if Q3 approves it. The Unicode fallback stays the default. | Exported from A3. | P2 |
+| A16 | **Comment glyph images** (experiment) | **Dropped (§0.1): comments stay text only.** Was: optional SVG versions of A3/A4 hosted at a tag-pinned `raw.githubusercontent.com/duketopceo/Argus/<tag>/assets/brand/glyphs/*.svg` and embedded with `<img height="14" alt="passed">`. The Unicode fallback stays the default. | Exported from A3. | P2 |
 | A17 | **HTML run report template** | A self-contained `report.html` (inline CSS/JS/fonts subset, no network) written next to `run-manifest.json`, uploaded with the workflow artifacts and linked from the comment. It is the consumer-facing evidence viewer (§7.6). | Template in `src/report/html.ts`. | P2 (ceiling) |
 
 ---
@@ -745,8 +739,7 @@ probe test source and the failing/passing output on head/base.
   7. cost section with a real figure;
   8. security;
   9. configuration.
-- Remove the TUI/Electron claims, or mark them "contributor tools" until Q2
-  is decided.
+- Mark the TUI and Electron dashboard as contributor tools.
 - Add `branding: { icon: eye, color: blue }` to `action.yml`.
 - Replace the social card (A10).
 
@@ -867,23 +860,6 @@ required check forever.
 
 ---
 
-## 8. Priorities summary
-
-| Priority | Items |
-|---|---|
-| **P0** | Pull `demo.gif` (F1); comment grammar + glyph vocabulary + codename purge (F2-F4, F15); inline comment format; README truth fix (F5) + action branding; mark A1, wordmark A2, glyphs A3-A5; social A10; hero A11; VHS demos A12 |
-| **P1** | Desk app reskin + IA + spend confirm + app icon A8 + empty states A13 + motion A14 + fonts A15; TUI rebuild; CLI styler + summary; init; check-run text; chrome icons A6/A7 |
-| **P2** | HTML evidence report A17; `argus-reviewer desk` shipped to consumers; docs site + favicons A9 + per-page OG; heal accept/reject; command palette |
-
-Suggested sequencing:
-
-1. **Week 1:** P0 copy and grammar. These are pure text changes with no new
-   dependencies. Parity tests in `tests/unit/comment.test.ts` and the
-   cross-surface contract test must be updated together.
-2. **Week 2:** brand masters (A1-A5) and README media.
-3. **Week 3+:** desk and TUI.
-
----
 
 ## 9. Accessibility
 
@@ -923,33 +899,6 @@ Suggested sequencing:
 | `init` splash (§6.5) | ≤ 30 frames per second; ≤ 8 ms per frame up to 250x70; sends only changed cells; one clear per resize; ≤ 100 KB in `dist/`, loaded only when it plays |
 | Comment | ≤ 20 KB markdown per update (GitHub limit 65,536 chars); first screen ≤ 12 lines before the first `<details>` |
 
-## 11. Open questions for the user
-
-*Question 3 is settled by §0.1: comments stay text only, so A16 is dropped.*
-
-1. **Name.** Should the brand be just **Argus**, with `argus-reviewer` as the
-   command and `argus-reviewer-e2e` only as the npm package name? (Recommended.)
-2. **Operator tools.** Should the dashboard and TUI become shipped consumer
-   features (`argus-reviewer desk`, `argus-reviewer watch` in `dist/`), or
-   stay contributor-only tools? This decides whether P1 work is brand polish
-   or product.
-3. **Comment images.** Is it acceptable for the sticky comment to load
-   tag-pinned SVGs from `raw.githubusercontent.com`? They go through GitHub's
-   image proxy, so no reader IPs leak to you, but it adds a network dependency
-   to a currently text-only comment.
-4. **Commodity icons.** Should every UI icon be hand-drawn (about +2 days),
-   or should refresh/search/chevrons come from Phosphor Regular 1.5 as the one
-   documented exception?
-5. **Default theme for the desk app.** System preference (recommended), or
-   dark-first as today?
-6. **Docs site.** Is a GitHub Pages docs/landing site in scope, or does the
-   README stay the only marketing surface?
-7. **Demo recordings.** May VHS casts use a pre-seeded cache hit ($0) only,
-   or do you want one fresh paid call recorded once (about $0.0005 on the
-   the dedicated eval billing key)?
-8. **Fixture pages.** Confirm `tests/fixtures/*.html` stay visually frozen.
-   They are vision-model targets, and restyling them would shift eval
-   baselines.
 
 ## 12. Sources
 
@@ -964,8 +913,6 @@ Suggested sequencing:
 - Charm / TUI patterns: https://blog.openreplay.com/build-terminal-uis-charm/
 - Martian Mono: https://evilmartians.com/products/martian-mono · https://fonts.google.com/specimen/Martian+Mono
 - Schibsted Grotesk: https://fontalternatives.com/fonts/schibsted-grotesk/
-- Local DESIGN.md corpus: `~/Documents/github/personal/awesome-design-md/design-md/{linear.app,sentry,clickhouse,warp}/DESIGN.md`
-- Method: `~/.agents/skills/refero-design/SKILL.md` (+ `references/anti-ai-slop.md`, `motion.md`, `icons.md`), `~/.agents/skills/design-taste-frontend/SKILL.md`
 
 ## Appendix A. Pre-flight gates for implementation PRs
 

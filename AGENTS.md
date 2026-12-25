@@ -25,7 +25,7 @@ runs on Node 22 and 24. `consumer-smoke.yml` additionally runs on PRs touching
 
 - `package.json` `engines.node` is `>=20.19.0` — that is the **consumer**
   floor for the published package.
-- **Development needs Node 22.** `electron@44` requires `>=22.12`, so the dev
+- **Development needs Node 22.** `electron@45` requires `>=22.12`, so the dev
   toolchain floor is 22 while the published floor stays 20.19. CI's matrix is
   `['22','24']`. Do not "fix" `engines` to 22 — consumers who never install
   devDependencies would be broken.
@@ -75,16 +75,6 @@ is a security change, not a config tidy.
 Other standing rules from `SECURITY.md`: treat PR-controlled code, config,
 test files, and generated probes as hostile; fail closed on parse, path, and
 trust errors; `node:vm` is **not** an isolation boundary.
-
-## Code graph index (optional accelerator)
-
-This repo may be indexed by `codebase-memory-mcp` (CBM) on an agent's local
-machine — `.codebase-memory/` is gitignored. If your harness exposes CBM
-tools (`search_graph`, `trace_path`, `get_architecture`, `detect_changes`),
-prefer them for structural questions — symbol lookup, caller/callee traces,
-impact analysis — instead of grep/read loops. Reindex after large refactors
-(`index_repository`); treat `.codebase-memory/graph.db.zst` as a local cache
-artifact, never commit it.
 
 ## Documented knowledge
 

@@ -72,6 +72,11 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 ### Eval
 - Clean-PR silence metric and large-diff clean corpus rows (#180).
 
+### Changed
+- **License** — changed from MIT to AGPL-3.0-only. Releases up to and including
+  v0.5.0 remain available under MIT.
+
+
 ## [0.5.0] — 2026-10-07
 
 Review polish at scale plus the execution-moat lanes. Nits fold into the

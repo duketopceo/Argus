@@ -42,7 +42,7 @@ comment, TUI, and Electron dashboard all render it):
 
 ## Tracks of work
 
-Post-launch roadmap (plan: `docs/plans/2026-09-14-006-feat-post-launch-roadmap-plan.md`):
+See [`ROADMAP.md`](ROADMAP.md) for status.
 
 1. **Proof & adoption**: demo assets on the README, OIDC trusted-publishing
    releases, clean-install consumer smoke CI. The product works; now it has
@@ -56,8 +56,7 @@ Post-launch roadmap (plan: `docs/plans/2026-09-14-006-feat-post-launch-roadmap-p
    live verification of `delegate`/`heal:'a0'`/`--a0` closed as proven
    2026-10-01 (#53, via #109);
    optional autonomous desktop/browser addon, never a prerequisite.
-4. **Scale & ops** (gated on observed external adoption): runner health
-   dashboard (#21), org spend caps (#22), GHE/GitLab (#23).
+4. **Scale & ops** (gated on observed external adoption): org spend caps (#22), GHE/GitLab (#23).
 
 ## Explicitly out of scope
 
