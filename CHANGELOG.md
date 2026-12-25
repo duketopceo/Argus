@@ -5,6 +5,8 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-25
+
 ### Added
 - **Guided setup** — in a terminal, `init` and `init --pr` check your OpenRouter
   key and models, can create a key with a $5 limit and a 30-day expiry, ask
@@ -88,7 +90,7 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 ### Changed
 - **License** — changed from MIT to AGPL-3.0-only. Releases up to and including
   v0.5.0 remain available under MIT.
-- **README** — starts with a two-command install. Reference detail moved to
+- **README** — starts with a one-command install. Reference detail moved to
   `docs/quickstart.md`.
 - **Report and dashboard header** — show the still 24 px mark.
 

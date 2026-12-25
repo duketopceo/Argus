@@ -8,7 +8,7 @@ Argus runs in your GitHub Actions with your own OpenRouter key. Onboarding a rep
 | GitHub App (hosted) | Built; pending public registration | Install the App on selected repos; it opens the same onboarding PR |
 | Self-hosted App | Available now | Register and run your own copy of the App — [`self-host-app.md`](self-host-app.md) |
 
-Plain `argus-reviewer init` (writes the files into your working tree) remains the manual path. From the next release, the first run in an interactive terminal ends with a three-second animation; press any key to skip it, or turn it off with `--no-splash` or `ARGUS_NO_SPLASH=1`.
+Plain `argus-reviewer init` (writes the files into your working tree) remains the manual path. From 0.5.1, the first run in an interactive terminal ends with a three-second animation; press any key to skip it, or turn it off with `--no-splash` or `ARGUS_NO_SPLASH=1`.
 
 ## Path 1: CLI `init --pr` (available now)
 
@@ -18,9 +18,9 @@ Run from a checkout of the repository you want to onboard. You need `git` and th
 npx -y github:duketopceo/Argus init --pr
 ```
 
-This runs the current `main`. The npm package has the same command, but its
-latest version, 0.5.0, has no guided setup and writes a workflow that fails before
-the review starts.
+This runs the current `main`. The npm package has the same command from 0.5.1.
+Do not set up with npm 0.5.0 or earlier: those versions have no guided setup and
+write a workflow that fails before the review starts.
 
 Options:
 

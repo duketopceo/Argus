@@ -112,7 +112,7 @@ The diff goes to your model provider as it is, including any secret someone comm
 
 In Greek myth, Argus was the watchman with a hundred eyes. Hera moved them to the peacock's tail.
 
-The eye is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. The clip is a longer showreel. When `argus-reviewer init` finishes, the same eye plays for three seconds without the peacock tail, and any key skips it. It is on `main` now and reaches npm with the next release. To see it today, in a color terminal of at least 60x20:
+The eye is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. The clip is a longer showreel. When `argus-reviewer init` finishes, the same eye plays for three seconds without the peacock tail, and any key skips it. npm versions from 0.5.1 include it. To see it, in a color terminal of at least 60x20:
 
 ```bash
 cd "$(mktemp -d)"

@@ -1,7 +1,7 @@
 # Roadmap
 
-Where Argus stands. The latest published version is v0.5.0. Finished work that
-is not released yet is under "Unreleased" in [`CHANGELOG.md`](CHANGELOG.md).
+Where Argus stands. What each version contains, and finished work that is not
+released yet, is in [`CHANGELOG.md`](CHANGELOG.md).
 
 **Shipped**
 
