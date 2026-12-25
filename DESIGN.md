@@ -117,7 +117,7 @@ design system, not a second logo.
 | **Glyph** | One status character or 16-20 px icon (§6.7, A3) | Comments, terminal, tables | Status colors, and cobalt while running | Only while a lane runs or resolves (A14) |
 | **Mark** | The alert-glance logo (A1), alone or with the wordmark (A2) | Icons, README header, dashboard, report, social card | One color: cobalt or ink, and white on the app icon | Still below 48 px, and in lockups and bitmaps. The bare mark may glance and blink at 48 px and up |
 | **Splash** | The full-screen terminal eye (§6.5) | `argus-reviewer init` | Full color | Up to 30 frames per second |
-| **Showcase** | The same eye let loose, for example in a peacock tail | Posts, talks, release videos | Full color, may change | Free, within the limits below |
+| **Showcase** | The same eye let loose, for example in a peacock tail | Posts, talks, release videos, "The eye" in the README | Full color, may change | Free, within the limits below |
 
 The glyph and the mark **inform**. The splash and the showcase **perform**. A
 surface is one or the other. The one overlap is the splash's small eyes, which
@@ -163,7 +163,8 @@ wake only for checks that passed; the checklist above it says the same in words.
 
 **Showcase**
 
-- It must be the real eye, rendered from its Blood source. No generated video.
+- It must be the real eye, rendered from its Blood source in
+  `assets/showcase/`. No generated video.
 - Show the eye before any words. Keep words to a few, at the end.
 - A clip is 12 seconds or less and works with the sound off.
 - Nothing flashes more than three times in a second.
@@ -234,7 +235,7 @@ decisions below and does not describe today's surfaces.*
 | S7 | TUI `watch` | `scripts/watch.mjs`, `scripts/collect.mjs`, `scripts/tail-live.mjs` | Raw ANSI, fixed 100 columns, full clear on every render | Maintainer only (not shipped) |
 | S8 | README / npm page | `README.md`, `docs/quickstart.md` | Markdown, shields badges, one PNG, one GIF | Adopters |
 | S9 | Social preview | `docs/assets/social.png` | Static PNG | Link unfurls |
-| S10 | Demo evidence | `demo/pr31-review-surface/*.png`, `scripts/demo.mjs`, `fixtures/demo-pr/` | Screenshots of a GitHub PR | Adopters / docs |
+| S10 | Demo evidence | `scripts/demo.mjs`, `fixtures/demo-pr/` | Screenshots of a GitHub PR | Adopters / docs |
 | S11 | GitHub Action listing | `action/action.yml` | No `branding:` block, so the Marketplace shows a generic icon | Adopters |
 | S12 | Issue/PR templates | `.github/ISSUE_TEMPLATE/*`, `.github/pull_request_template.md` | Markdown forms | Contributors |
 
@@ -271,7 +272,7 @@ were made and the eval button was stubbed.
 | F1 | **The README demo recording was not clean.** It came from a live terminal and ended on unrelated screens. | Replaced by scripted recordings (A12) | P0 |
 | F2 | **Three competing icon vocabularies in one comment.** Lane emoji (`✅❌⚪⛔⚠️🟡`), verdict emoji (`✅👍🔴`), severity emoji (`🐛⚠️💡❓`), and decorative section emoji (`📝📒💰🔧🔭📂🚥✨🧠🧭🧪`). `⚠️` means both "unavailable" and "risk". `✅` means passed, approve, and "budget OK". | `action/sticky-comment.cjs:84-85, 249-456, 482, 520` | P0 |
 | F3 | **Internal codenames leak into user copy.** "Jev unavailable", "triage unadjudicated", HTTP codes ("REQUEST_CHANGES downgraded to COMMENT — 422"), requirement IDs in comments. | `sticky-comment.cjs:545, 995`; pr31 screenshot | P0 |
-| F4 | **Redundant inline-comment preamble.** "argus-reviewer bug: L19: 🔴 bug: …". The tool name, severity, line and severity again come before the actual sentence. "CI evidence: no repo index — run argus-reviewer index first" repeats on every comment. | `src/cli.ts:1545-1551`; `demo/pr31-review-surface/pr31-conversation.png` | P0 |
+| F4 | **Redundant inline-comment preamble.** "argus-reviewer bug: L19: 🔴 bug: …". The tool name, severity, line and severity again come before the actual sentence. "CI evidence: no repo index — run argus-reviewer index first" repeats on every comment. | `src/cli.ts:1545-1551`; a captured pull request | P0 |
 | F5 | **README and docs describe surfaces consumers can't run** (`npm run watch`, `npm run app`). | `README.md:34,119`, `package.json` `files` | P0 (expectation) |
 | F6 | **One click spends real money.** "run eval" (dashboard) and `e` (TUI) launch `evals/run.mjs` against OpenRouter with no confirmation, estimate or budget readout. | `electron/renderer.js:330`, `scripts/watch.mjs:236` | P1 |
 | F7 | **The dashboard borrows GitHub's identity.** `--bg #0d1117`, `--panel #161b22`, `--border #30363d` are Primer dark tokens verbatim. The UI reads as a GitHub skin with a stray purple eye. There's no Argus identity anywhere. | `electron/index.html:8-11` | P1 |
@@ -293,9 +294,6 @@ were made and the eval button was stubbed.
 | Path | Type | Verdict | Notes |
 |---|---|---|---|
 | `docs/assets/social.png` | 1280×640 PNG, social card | **Redo** | Generic "dark card with mono type" template. It uses an OS emoji eyeball (`👁`-style raster) as the logo, an olive/khaki accent that appears nowhere else, a faint grid and a corner glow (AI-tell decoration), and a fabricated-looking "12 flows · $0.00" strip. JetBrains Mono everywhere. |
-| `docs/assets/demo.gif` | 1100×487 GIF, 18.2s, 475 KB | **Redo (P0, remove now)** | See F1. Content is otherwise good: a real `run`, PASS, $0.000479, `jq` into `run.json`. Re-record from a script. |
-| `demo/pr31-review-surface/pr31-conversation.png` | 1400×1600 PNG | **Redo** | Captured logged out, so the GitHub "Sign up for free" banner and footer are in frame. It shows the old redundant inline format (F4). Keep as historical evidence and don't link it from the README. |
-| `demo/pr31-review-surface/pr31-files.png` | 1400×1600 PNG | **Redo** | Same issues. |
 | `electron/index.html` `◉` glyph | Unicode "logo" | **Replace** | Purple, off-palette, not a mark. |
 | Electron app icon | none | **Missing** | Default Electron atom in dock/taskbar. |
 | Status glyphs `✓ ✗ — ⛔ ⚠ ~` | Unicode in `viewmodel.ts` | **Keep as terminal fallback, redesign primary** | Reasonable, but `⛔`/`⚠` are emoji-presentation on many fonts and render as color pictographs. `~` is weak for "inconclusive". |
@@ -343,8 +341,8 @@ marks. Masters live in `assets/brand/` (new), with exports in
 
 | Product | What it does best | Take | Reject |
 |---|---|---|---|
-| **Linear** (`awesome-design-md/design-md/linear.app/DESIGN.md`) | Product-led density, a four-step surface ladder, hairline borders, a single accent kept for brand, focus and primary CTA. Screenshots of the real product do the marketing. | Surface ladder, accent discipline, hairline hierarchy, no shadow on dark, "the real UI is the hero" | Lavender-blue hue, near-black-only marketing |
-| **Sentry** (`.../sentry/DESIGN.md`; [breadcrumbs changelog](https://sentry.io/changelog/improved-breadcrumbs-on-issues)) | The issue page is a forensic record: a breadcrumb timeline, a slide-out panel for full search/filter instead of inner scroll, and one shared design language for the timeline and replay. | The evidence-timeline pattern and slide-out evidence panel | Violet + lime, mascots, illustrated personality |
+| **Linear** | Product-led density, a four-step surface ladder, hairline borders, a single accent kept for brand, focus and primary CTA. Screenshots of the real product do the marketing. | Surface ladder, accent discipline, hairline hierarchy, no shadow on dark, "the real UI is the hero" | Lavender-blue hue, near-black-only marketing |
+| **Sentry** ([breadcrumbs changelog](https://sentry.io/changelog/improved-breadcrumbs-on-issues)) | The issue page is a forensic record: a breadcrumb timeline, a slide-out panel for full search/filter instead of inner scroll, and one shared design language for the timeline and replay. | The evidence-timeline pattern and slide-out evidence panel | Violet + lime, mascots, illustrated personality |
 | **Playwright Trace Viewer** ([docs](https://playwright.dev/docs/trace-viewer)) | Time-travel: an action list, a duration timeline, before / action / after snapshots, and console/network filtered to the selected range. | Flow-lane evidence model: step list ↔ timeline ↔ before/after screenshot with click point | Its generic chrome |
 | **Chromatic** ([docs](https://www.chromatic.com/docs/test)) | Baseline / new / diff with accept-or-deny per snapshot. Denied changes stay listed as a to-do. | **Heal review**: Argus heals are cache diffs, which should be accepted or rejected, not just logged | Storybook-centric framing |
 | **CodeRabbit** ([walkthrough docs](https://docs.coderabbit.ai/pr-reviews/walkthroughs)) | A structured walkthrough comment with independent, collapsible sections, separate from inline comments. Every section is configurable. | Section independence, collapsed detail | The poem, emoji headers, and summary length. Argus should be shorter and blunter |
@@ -727,18 +725,10 @@ probe test source and the failing/passing output on head/base.
 
 **First pass:**
 
-- Remove `demo.gif` today (F1). Replace it with VHS casts (A12) and the
-  `<picture>` hero (A11).
-- The README order becomes:
-  1. lockup (light/dark SVG);
-  2. one-sentence pitch, 20 words or fewer;
-  3. 60-second install;
-  4. "What lands on your PR", using the real hero render;
-  5. "Four lanes" table with lane glyphs;
-  6. honesty/status legend (the 6 glyphs with plain definitions);
-  7. cost section with a real figure;
-  8. security;
-  9. configuration.
+- Show scripted casts (A12) and the `<picture>` hero (A11).
+- README order: lockup, one-sentence pitch, two-command install, the real PR
+  comment, cost, browser tests and lanes, configuration, security, the eye,
+  license. The status legend lives in `docs/quickstart.md`.
 - Mark the TUI and Electron dashboard as contributor tools.
 - Add `branding: { icon: eye, color: blue }` to `action.yml`.
 - Replace the social card (A10).

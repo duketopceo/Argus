@@ -38,7 +38,7 @@ The command never reads, prints or transmits `OPENROUTER_API_KEY`. The PR only n
 
 ## Path 2: GitHub App (hosted — pending registration)
 
-The App is a thin onboarding and identity layer: you install it on selected repositories and it opens the same onboarding PR that `init --pr` does, generated from the same scaffold module so the two cannot drift. This is Phase 2 of the onboarding plan (`docs/plans/2026-10-04-0002-feat-github-app-onboarding-plan.md`). The App and its webhook Worker are built and the Worker is deployed; the public App registration is pending — the install link lands when it is listed. Until then, use Path 1 or self-host (Path 3).
+The App is a thin onboarding and identity layer: you install it on selected repositories and it opens the same onboarding PR that `init --pr` does, generated from the same scaffold module so the two cannot drift. The App and its webhook Worker are built and the Worker is deployed; the public App registration is pending — the install link lands when it is listed. Until then, use Path 1 or self-host (Path 3).
 
 Known v1 limits: `repository_selection: all` delivers no repo list (the install is a no-op — pick *selected repositories*); more than ~3–4 fresh repos in one delivery are `deferred` with no retry queue — re-add them or run `init --pr` there.
 
@@ -65,13 +65,13 @@ Verified against `src/config.ts` and `src/onboarding/scaffold.ts`.
 
 | Setting | Default |
 |---|---|
-| Budget | The scaffolded `argus-reviewer.config.ts` sets `budgetUsd: 1`, a $1 per-run cap. Replays served from the cache cost $0. The same $1 cap is now the built-in default, so a config without `budgetUsd` is capped too. The action input `budget-usd` (env `ARGUS_BUDGET_USD`) overrides it; raise it with a larger number, or set `0` to run uncapped (Argus logs a warning). |
+| Budget | The scaffolded `argus-reviewer.config.ts` sets `budgetUsd: 1`, a $1 per-run cap. Replays served from the cache cost $0. The same $1 cap is the built-in default, so a config without `budgetUsd` is capped too. The action input `budget-usd` (env `ARGUS_BUDGET_USD`) overrides it; raise it with a larger number, or set `0` to run uncapped (Argus logs a warning). |
 | Review model (realtime) | `code_model: 'deepseek/deepseek-v4-flash'` |
 | Batch model | `review.batchModel`, default `deepseek/deepseek-v4.1-flash:batch` (or `<code_model>:batch` when that model is known to have a batch endpoint) |
 | Review mode | `review.mode`: `realtime` (default) or `batch`. Also `--mode` and `ARGUS_REVIEW_MODE`. |
 | Per-request timeout | `review.requestTimeoutMs`, default 120000 ms, maximum 900000 (`ARGUS_REQUEST_TIMEOUT_MS`) |
 
-To change any of these, edit `argus-reviewer.config.ts`. See the Configuration section of the [README](../README.md) for the full text on batch mode and timeouts.
+To change any of these, edit `argus-reviewer.config.ts`. Batch mode and timeouts are explained in [`quickstart.md`](quickstart.md#batch-mode).
 
 ## Stop or uninstall
 

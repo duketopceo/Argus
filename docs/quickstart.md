@@ -1,6 +1,8 @@
-# argus-reviewer-e2e quickstart
+# Quickstart and reference
 
-> Self-hosted, BYOK OpenRouter UI regression and code review for GitHub PRs.
+Only want pull request reviews? The two commands in the [README](../README.md#install)
+are enough. This page covers browser tests, a workflow written by hand, and every
+review option. Argus runs with your own OpenRouter key.
 
 ## 1. Install
 
@@ -33,7 +35,11 @@ export default defineConfig({
 
 ## 3. Record a flow
 
+Recording needs a browser, your app running, and `OPENROUTER_API_KEY` in your shell.
+Set `target.command` in the config if Argus should start the app for you.
+
 ```bash
+npx playwright install chromium
 npx argus-reviewer record "sign in and open the dashboard" --name dashboard
 ```
 
@@ -370,6 +376,29 @@ the npm package does not ship them.) Every lane reports an honest status
 budget, and head binding; a lane that could not run says so rather than
 silently no-opping.
 
+<img src="assets/demo/verify.gif" width="1100" alt="Terminal: argus-reviewer verify --flow. The review lane is skipped because there is no pull request in context; the flow lane passes; total $0.000000 of a $1.00 budget." />
+
+| Glyph | Status | Meaning |
+|---|---|---|
+| `●` | passed | The lane ran and its checks held |
+| `⊘` | failed | The lane ran and found a problem |
+| `◐` | inconclusive | The lane ran, but its evidence cannot settle the answer |
+| `⊖` | blocked | A policy stopped the lane |
+| `◌` | unavailable | The lane could not run: a missing key, tool or host |
+| `–` | skipped | The lane was not selected, or had nothing to work on |
+
+`verify` also writes `report.html` to `reportDir`: one offline file with the
+verdict, findings, flow steps and spend. The action does not upload it. To keep
+it, add this step:
+
+```yaml
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: argus-reviewer-report-${{ github.run_id }}-${{ github.run_attempt }}
+    path: argus-reviewer-report/
+```
+
 | Lane | How to select | Notes |
 |---|---|---|
 | `review` | selected by default | Diff review — the code-review-only path `init` scaffolds |
@@ -488,7 +517,8 @@ cd Argus/runner
 ./register-runner.sh duketopceo/YourRepo your-runner-name
 ```
 
-The runner is registered with the labels `self-hosted`, `Linux`, and `X64`.
+GitHub-hosted runners work without this step. Never attach a self-hosted runner
+to a public repository: a pull request from a stranger could run code on it.
 
 ### GitHub Enterprise Server
 

@@ -1,4 +1,4 @@
-# Clean shell for the README casts (plan R27). Sourced, hidden, at the start
+# Clean shell for the README casts. Sourced, hidden, at the start
 # of every tape in assets/demo/. No history, no notifications, a fixed prompt.
 unset HISTFILE PROMPT_COMMAND OPENROUTER_API_KEY
 set +o history

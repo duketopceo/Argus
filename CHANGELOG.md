@@ -75,7 +75,9 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 ### Changed
 - **License** — changed from MIT to AGPL-3.0-only. Releases up to and including
   v0.5.0 remain available under MIT.
-
+- **README** — starts with a two-command install. Reference detail moved to
+  `docs/quickstart.md`.
+- **Report and dashboard header** — show the still 24 px mark.
 
 ## [0.5.0] — 2026-10-07
 
