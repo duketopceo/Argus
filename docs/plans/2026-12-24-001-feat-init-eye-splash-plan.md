@@ -58,7 +58,7 @@ is named for Argus Panoptes, and nothing in the first run shows that.
 - **R1.** `argus-reviewer init` plays the splash once, before it writes any file.
 - **R2.** The splash is skipped unless every condition holds: stdin and stdout
   are terminals, no `CI` or `GITHUB_ACTIONS`, colour is on, the terminal
-  reports 24-bit colour, the size is at least 60x20, and `--json`,
+  reports 24-bit colour or has a `TERM` known to support it, the size is at least 60x20, and `--json`,
   `--no-splash`, `ARGUS_NO_SPLASH`, `ARGUS_NO_SPINNER`, `--pr` and `--help`
   are absent.
 - **R3.** A quarter of the small eyes wake for each check that passes:
@@ -166,6 +166,16 @@ are removed.
 **Dependencies:** U3. **Files:** `DESIGN.md`, `docs/onboarding.md`,
 `CHANGELOG.md`, `assets/demo/shell-profile.sh`.
 **Test expectation:** none, prose only.
+
+### U5. Terminal dry runs and output size
+
+**Goal:** keep the eye smooth on slow links. **Requirements:** R2, R7.
+**Dependencies:** U2. **Files:** `src/ui/splash.ts`, `tests/unit/splash.test.ts`.
+**Approach:** send only the cells that differ from the screen, ignoring colour
+changes of one step (4 of 255). Recognise foot, Ghostty, kitty, Alacritty and
+WezTerm by `TERM`, because SSH usually drops `COLORTERM`.
+**Verification:** a replay test compares the screen with whole frames; run the
+packed tarball with `npx` across terminal settings, tmux, SSH and slow links.
 
 ---
 

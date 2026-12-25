@@ -73,6 +73,9 @@ const SIGNAL_KEYS: Record<string, NodeJS.Signals> = {
 }
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGTSTP'] as const
 
+/** Terminals that always have 24-bit colour, by their own TERM. */
+const TRUE_COLOUR_TERM = /^(foot|xterm-ghostty|xterm-kitty|alacritty|wezterm)(-direct)?$/
+
 const isSet = (v: string | undefined): boolean => v !== undefined && v !== '' && v !== '0' && v !== 'false'
 
 /**
@@ -85,7 +88,9 @@ export function splashAllowed(env: NodeJS.ProcessEnv, terminal: SplashTerminal):
   if (stdout.isTTY !== true || terminal.stdin.isTTY !== true) return false
   if (!((stdout.columns ?? 0) >= MIN_COLS && (stdout.rows ?? 0) >= MIN_ROWS)) return false
   // The eye has no 16-colour form, so weaker terminals keep the plain checklist.
-  return stdout.getColorDepth(env) >= 24
+  if (stdout.getColorDepth(env) >= 24) return true
+  // SSH passes TERM on but usually drops COLORTERM. An explicit colour choice still wins.
+  return !isSet(env.NODE_DISABLE_COLORS) && env.FORCE_COLOR === undefined && TRUE_COLOUR_TERM.test(env.TERM ?? '')
 }
 
 /**
@@ -186,6 +191,77 @@ export function parseInput(data: string): { events: SplashInput[]; rest: string 
     at += 1
   }
   return { events, rest: '' }
+}
+
+/** Colour steps this small, out of 255, are not worth sending. The eye draws in steps of 4. */
+const SAME_COLOUR = 4
+
+const sameColour = (a: number, b: number): boolean =>
+  a === b ||
+  (a >= 0 && b >= 0 &&
+    Math.abs((a >> 16) - (b >> 16)) <= SAME_COLOUR &&
+    Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) <= SAME_COLOUR &&
+    Math.abs((a & 255) - (b & 255)) <= SAME_COLOUR)
+
+const colour = (layer: 38 | 48, rgb: number): string =>
+  `\x1b[${layer};2;${rgb >> 16};${(rgb >> 8) & 255};${rgb & 255}m`
+
+/**
+ * Turns whole frames into the cells that differ from what the screen shows.
+ * Most of the picture is still, so this is a fraction of the bytes, which is
+ * what keeps the eye smooth over SSH. It compares with the screen and not the
+ * last frame, so skipped colour steps cannot add up.
+ */
+export function createPainter(): { reset(): void; paint(frame: string): string } {
+  type Cell = { char: string; ink: number; paper: number }
+  let shown: Cell[][] = []
+  return {
+    reset: () => {
+      shown = []
+    },
+    paint(frame) {
+      let out = ''
+      // The colours of the cell being read, and those the terminal is using.
+      let ink = -1
+      let paper = -1
+      let usedInk = -1
+      let usedPaper = -1
+      frame.split('\n').forEach((line, row) => {
+        const cells = (shown[row] ??= [])
+        let col = 0
+        let cursor = -1
+        // eslint-disable-next-line no-control-regex
+        for (const part of line.matchAll(/\x1b\[(?:0|([34])8;2;(\d+);(\d+);(\d+))m|([^\x1b]+)/g)) {
+          const text = part[5]
+          if (text === undefined) {
+            const rgb = (Number(part[2]) << 16) | (Number(part[3]) << 8) | Number(part[4])
+            if (part[1] === '3') ink = rgb
+            else if (part[1] === '4') paper = rgb
+            else ink = paper = -1
+            continue
+          }
+          for (const char of text) {
+            const was = cells[col]
+            const blank = char === ' '
+            if (was?.char !== char || !sameColour(was.paper, paper) || !(blank || sameColour(was.ink, ink))) {
+              if (cursor !== col) out += `\x1b[${row + 1};${col + 1}H`
+              if ((paper < 0 && usedPaper >= 0) || (!blank && ink < 0 && usedInk >= 0)) {
+                out += '\x1b[0m'
+                usedInk = usedPaper = -1
+              }
+              if (paper !== usedPaper) out += colour(48, (usedPaper = paper))
+              if (!blank && ink !== usedInk) out += colour(38, (usedInk = ink))
+              out += char
+              cells[col] = { char, ink, paper }
+              cursor = col + 1
+            }
+            col += 1
+          }
+        }
+      })
+      return out === '' ? '' : `${out}\x1b[0m`
+    },
+  }
 }
 
 /** Where the light sweeps while the mouse is still, like a slow lighthouse. */
@@ -312,6 +388,9 @@ export async function playSplash(opts: SplashOptions): Promise<'done' | 'interru
       let speed = { x: 0, y: 0 }
       let awake = 0
       let before = 0
+      const painter = createPainter()
+      /** The screen still has to be cleared for its size. */
+      let stale = true
       while (ending === undefined) {
         const tick = now()
         const t = seconds()
@@ -321,9 +400,12 @@ export async function playSplash(opts: SplashOptions): Promise<'done' | 'interru
         const mouseEnd = Math.min(mouseAt + AFTER_MOUSE, LONGEST_MOUSE)
         if (t >= Math.max(SHORTEST, settledAt + AFTER_CHECKS, mouseEnd)) break
 
-        const resized = stdout.columns !== cols || stdout.rows - 1 !== rows
-        cols = stdout.columns
-        rows = stdout.rows - 1
+        if (stdout.columns !== cols || stdout.rows - 1 !== rows) {
+          cols = stdout.columns
+          rows = stdout.rows - 1
+          painter.reset()
+          stale = true
+        }
         const aim = t - mouseAt < IDLE_AFTER ? target : sweep(t)
         // A damped spring carries the light, so it glides instead of jumping.
         speed = {
@@ -337,11 +419,14 @@ export async function playSplash(opts: SplashOptions): Promise<'done' | 'interru
           const frame = eye.frame(cols, rows, {
             t, light, awake, click, clickAge: Math.min(t - clickAt, NO_CLICK),
           })
-          const indent = ' '.repeat(Math.max(0, Math.floor((cols - HINT.length) / 2)))
-          stdout.write(
-            `\x1b[?2026h${resized ? '\x1b[2J' : ''}\x1b[H${frame.replaceAll('\n', '\r\n')}` +
-              `\r\n\x1b[2K${indent}\x1b[2m${HINT}\x1b[0m\x1b[?2026l`,
-          )
+          let backdrop = ''
+          if (stale) {
+            const indent = Math.max(0, Math.floor((cols - HINT.length) / 2))
+            backdrop = `\x1b[2J\x1b[${rows + 1};${indent + 1}H\x1b[2m${HINT}\x1b[0m`
+            stale = false
+          }
+          const changes = backdrop + painter.paint(frame)
+          if (changes !== '') stdout.write(`\x1b[?2026h${changes}\x1b[?2026l`)
         }
         await pause(Math.max(1, FRAME_MS - (now() - tick)))
       }

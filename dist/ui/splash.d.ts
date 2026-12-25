@@ -61,6 +61,16 @@ export declare function parseInput(data: string): {
     events: SplashInput[];
     rest: string;
 };
+/**
+ * Turns whole frames into the cells that differ from what the screen shows.
+ * Most of the picture is still, so this is a fraction of the bytes, which is
+ * what keeps the eye smooth over SSH. It compares with the screen and not the
+ * last frame, so skipped colour steps cannot add up.
+ */
+export declare function createPainter(): {
+    reset(): void;
+    paint(frame: string): string;
+};
 export interface SplashOptions {
     terminal: SplashTerminal;
     /** Resolves with the share of checks that passed, 0 to 1. */
