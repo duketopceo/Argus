@@ -194,7 +194,9 @@ export function classifyReviewHealth(input: ReviewHealthInput): ReviewHealthResu
 
   if (input.disabled) {
     if (!hasPrHeads) return didNotRun('runtime error', target)
-    if (input.liveHeadSha !== input.eventHeadSha) return didNotRun('head moved', input.liveHeadSha)
+    if (input.liveHeadSha !== input.eventHeadSha) {
+      return didNotRun('head moved', input.eventHeadSha)
+    }
     return skippedByDesign('disabled', input.liveHeadSha)
   }
 
@@ -203,7 +205,7 @@ export function classifyReviewHealth(input: ReviewHealthInput): ReviewHealthResu
   if (!hasPrHeads) return didNotRun('runtime error', target)
 
   if (input.liveHeadSha !== input.eventHeadSha) {
-    return didNotRun('head moved', input.liveHeadSha)
+    return didNotRun('head moved', input.eventHeadSha)
   }
 
   if (!input.reportPresent || !input.reportFresh) {
@@ -216,6 +218,12 @@ export function classifyReviewHealth(input: ReviewHealthInput): ReviewHealthResu
   }
 
   if (record?.outcome === 'skipped-by-design' && record.reason === 'empty diff') {
+    if (!isHeadSha(input.reviewedHeadSha) || !isHeadSha(input.reportHeadSha)) {
+      return didNotRun('stale or missing report', input.liveHeadSha)
+    }
+    if (input.reviewedHeadSha !== input.liveHeadSha || input.reportHeadSha !== input.liveHeadSha) {
+      return didNotRun('head moved', input.liveHeadSha)
+    }
     return skippedByDesign('empty diff', input.liveHeadSha)
   }
 

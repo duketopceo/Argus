@@ -30,7 +30,7 @@ import { triagePr, buildTriageState, routeModel, triageAreaSignal } from '../rev
 import { validateFindings, auditOf } from '../review/validate.js';
 import { DecisionClient } from '../vision/decisions.js';
 import { Ledger } from '../vision/ledger.js';
-import { loadFixture, loadLocalDiff, resolveIncrementalBaseline, fetchPrFiles, diffLineRanges, diffLineTexts, buildCodeReviewMessages, CODE_REVIEW_SCHEMA, parseCodeReview, filterToDiffLines, filterRevertNits, buildSynthesisMessages, carryForwardSuggestions, computeReviewEvent, isEffectiveBlocker, renderReviewComments } from './review-shared.js';
+import { loadFixture, loadLocalDiff, resolveIncrementalBaseline, fetchPrFiles, hasUsablePatch, diffLineRanges, diffLineTexts, buildCodeReviewMessages, CODE_REVIEW_SCHEMA, parseCodeReview, filterToDiffLines, filterRevertNits, buildSynthesisMessages, carryForwardSuggestions, computeReviewEvent, isEffectiveBlocker, renderReviewComments } from './review-shared.js';
 import { CODE_REVIEW_USAGE, parseOpenRouterTrace, resolveCheckoutTrust, loadCliConfig, usageError, runNonceFrom, createClient, reportError } from './shared.js';
 import { CliError, toCliError } from '../ui/errors.js';
 import { mkdir } from 'node:fs/promises';
@@ -211,15 +211,17 @@ export async function cmdCodeReview(args, ctx, deps) {
         model,
         budgetExceeded: false,
         headBinding: classifyHeadBinding(undefined, undefined, fixtureDir !== undefined ? 'fixture' : localBaseRef !== undefined ? 'local' : 'github'),
-        ...(localReview !== undefined && !('error' in localReview)
-            ? {
-                diffRange: {
-                    base: localBaseRef,
-                    baseSha: localReview.meta.baseSha,
-                    headSha: localReview.meta.headSha,
-                },
-            }
-            : {}),
+        ...(extra?.diffRange !== undefined
+            ? { diffRange: extra.diffRange }
+            : localReview !== undefined && !('error' in localReview)
+                ? {
+                    diffRange: {
+                        base: localBaseRef,
+                        baseSha: localReview.meta.baseSha,
+                        headSha: localReview.meta.headSha,
+                    },
+                }
+                : {}),
         ...(extra?.reviewedHeadSha !== undefined ? { reviewedHeadSha: extra.reviewedHeadSha } : {}),
         ...(extra?.incremental !== undefined ? { incremental: extra.incremental } : {}),
         ...(runNonce !== undefined ? { runNonce } : {}),
@@ -347,12 +349,24 @@ export async function cmdCodeReview(args, ctx, deps) {
             ? `no file changes since last reviewed head ${incremental.since.slice(0, 8)}`
             : localReview !== undefined
                 ? `no diff vs base ${localBaseRef}`
-                : 'no reviewable diff', { outcome: 'skipped-by-design', reason: 'empty diff' }, 
-        // An empty incremental range never advances the baseline marker —
-        // dropped patches on the compare side are indistinguishable from a
-        // genuinely empty range, so the stored SHA stays and the next run
-        // re-verifies.
-        incremental !== undefined ? { incremental } : undefined);
+                : 'no reviewable diff', { outcome: 'skipped-by-design', reason: 'empty diff' }, {
+            ...(prMetaEarly?.headSha !== undefined && fixture === undefined && localReview === undefined
+                ? {
+                    reviewedHeadSha: prMetaEarly.headSha,
+                    diffRange: {
+                        base: incremental?.since !== undefined ? 'last-reviewed' : (prMetaEarly.baseRef ?? 'merge-base'),
+                        baseSha: incremental?.since ?? prMetaEarly.baseSha ?? prMetaEarly.headSha,
+                        headSha: prMetaEarly.headSha,
+                    },
+                }
+                : {}),
+            ...(incremental !== undefined ? { incremental } : {}),
+        });
+    }
+    if (fixture === undefined &&
+        localReview === undefined &&
+        !hasUsablePatch(allFiles)) {
+        return await skip(`${allFiles.length} changed file(s) were returned without patch text`, { outcome: 'did-not-run', cause: 'runtime error' }, incremental !== undefined ? { incremental } : undefined);
     }
     stage(fixture !== undefined
         ? `fixture mode — ${allFiles.length} changed file(s) from ${basename(fixtureDir)}`
@@ -604,6 +618,7 @@ export async function cmdCodeReview(args, ctx, deps) {
         // later requires the same count to survive validation, reflection,
         // and adjudication so the summary cannot cite a dropped finding.
         let describedFindings;
+        let invalidResponses = 0;
         let walkthrough;
         for (let i = 0; i < chunks.length; i++) {
             const fromBatch = batched.get(i);
@@ -668,6 +683,8 @@ export async function cmdCodeReview(args, ctx, deps) {
             reviewedChunks.add(i);
             lastModel = response.model;
             const parsed = parseCodeReview(response.content);
+            if (!parsed.valid)
+                invalidResponses += 1;
             const anchored = filterToDiffLines(parsed.findings, diffRanges, blockSeverities);
             droppedUnanchored += anchored.dropped.length;
             recordDrops(anchored.dropped, 'outside-diff');
@@ -712,6 +729,8 @@ export async function cmdCodeReview(args, ctx, deps) {
                 recordSpend(synthResponse.cost);
                 lastModel = synthResponse.model;
                 const parsed = parseCodeReview(synthResponse.content);
+                if (!parsed.valid)
+                    invalidResponses += 1;
                 modelSummary = parsed.summary;
                 modelVerdict = parsed.verdict;
                 finalFindings =
@@ -940,7 +959,11 @@ export async function cmdCodeReview(args, ctx, deps) {
         // adjudicated confidence).
         let verdict;
         let summary;
-        if (finalFindings.length === 0) {
+        if (invalidResponses > 0) {
+            summary = `Review incomplete: ${invalidResponses} model response(s) were invalid`;
+            verdict = 'needs_changes';
+        }
+        else if (finalFindings.length === 0) {
             const dropped = droppedUnanchored + droppedReverted;
             summary =
                 dropped > 0
@@ -963,7 +986,8 @@ export async function cmdCodeReview(args, ctx, deps) {
         if (modelVerdict === verdict &&
             modelSummary !== undefined &&
             describedFindings === finalFindings.length - rulesFindings.length &&
-            !ledger.budgetExceeded) {
+            !ledger.budgetExceeded &&
+            invalidResponses === 0) {
             summary = modelSummary;
             walkthrough = modelSummary;
         }
@@ -1209,14 +1233,17 @@ export async function cmdCodeReview(args, ctx, deps) {
             visionCostUsd: totalCost,
             tokens: totalTokens,
             model: lastModel,
-            outcome: ledger.budgetExceeded
+            outcome: ledger.budgetExceeded || invalidResponses > 0
                 ? { outcome: 'did-not-run', cause: 'runtime error' }
                 : { outcome: verdict === 'needs_changes' ? 'findings' : 'clean' },
             budgetExceeded: ledger.budgetExceeded,
             headBinding,
             // U4 — the baseline marker advances only on a completed, uncapped
             // review; skipped and budget-exceeded runs leave it where it was.
-            ...(fixture === undefined && !ledger.budgetExceeded && headBinding?.intendedSha !== undefined
+            ...(fixture === undefined &&
+                !ledger.budgetExceeded &&
+                invalidResponses === 0 &&
+                headBinding?.intendedSha !== undefined
                 ? { reviewedHeadSha: headBinding.intendedSha }
                 : {}),
             ...(incremental !== undefined ? { incremental } : {}),

@@ -301,13 +301,15 @@ function classifyReviewHealth(input) {
   const hasPrHeads = input.prContext && isHeadSha(input.eventHeadSha) && isHeadSha(input.liveHeadSha);
   if (input.disabled) {
     if (!hasPrHeads) return didNotRun("runtime error", target);
-    if (input.liveHeadSha !== input.eventHeadSha) return didNotRun("head moved", input.liveHeadSha);
+    if (input.liveHeadSha !== input.eventHeadSha) {
+      return didNotRun("head moved", input.eventHeadSha);
+    }
     return skippedByDesign("disabled", input.liveHeadSha);
   }
   if (!input.hasKey) return didNotRun("missing key", target);
   if (!hasPrHeads) return didNotRun("runtime error", target);
   if (input.liveHeadSha !== input.eventHeadSha) {
-    return didNotRun("head moved", input.liveHeadSha);
+    return didNotRun("head moved", input.eventHeadSha);
   }
   if (!input.reportPresent || !input.reportFresh) {
     return didNotRun("stale or missing report", input.liveHeadSha);
@@ -317,6 +319,12 @@ function classifyReviewHealth(input) {
     return didNotRun(record.cause, input.liveHeadSha);
   }
   if (record?.outcome === "skipped-by-design" && record.reason === "empty diff") {
+    if (!isHeadSha(input.reviewedHeadSha) || !isHeadSha(input.reportHeadSha)) {
+      return didNotRun("stale or missing report", input.liveHeadSha);
+    }
+    if (input.reviewedHeadSha !== input.liveHeadSha || input.reportHeadSha !== input.liveHeadSha) {
+      return didNotRun("head moved", input.liveHeadSha);
+    }
     return skippedByDesign("empty diff", input.liveHeadSha);
   }
   if (record?.outcome === "clean" || record?.outcome === "findings") {
@@ -417,6 +425,9 @@ function sanitizeCommentText(s) {
 function plural(n, one, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
+function statusText(status) {
+  return `${STATUS_GLYPH[status]} ${status}`;
+}
 function findingsOf(cr) {
   return cr !== void 0 && Array.isArray(cr.findings) ? cr.findings : [];
 }
@@ -438,6 +449,17 @@ function manifestRow(lane, cr) {
   if (!lane.selected) {
     return { lane: lane.lane, status: "skipped", result: "not selected", proof: null, spend: "" };
   }
+  if (lane.lane === "review" && cr?.skipped === true) {
+    const p = skipPresentation(cr);
+    return {
+      lane: lane.lane,
+      status: p.status,
+      statusLabel: p.statusLabel,
+      result: p.result,
+      proof: p.proof,
+      spend: ""
+    };
+  }
   return {
     lane: lane.lane,
     status: lane.status,
@@ -448,6 +470,35 @@ function manifestRow(lane, cr) {
 }
 function reproducedCount(cr) {
   return typeof cr.provenBlockers === "number" ? cr.provenBlockers : findingsOf(cr).filter((f) => f.evidence?.status === "reproduced").length;
+}
+function skipPresentation(cr) {
+  const record = normalizeReviewOutcomeRecord(cr.outcome);
+  if (record?.outcome === "did-not-run") {
+    const copy = REVIEW_CAUSE_COPY[record.cause];
+    return {
+      status: "unavailable",
+      statusLabel: `${STATUS_GLYPH.unavailable} did not run`,
+      result: `did not run \xB7 ${copy.label}`,
+      proof: "none",
+      line: `${STATUS_GLYPH.unavailable} **did not run:** ${copy.label}. Fix: ${copy.hint}.`
+    };
+  }
+  if (record?.outcome === "skipped-by-design") {
+    return {
+      status: "skipped",
+      statusLabel: `${STATUS_GLYPH.skipped} skipped by design`,
+      result: `skipped by design \xB7 ${record.reason}`,
+      proof: null,
+      line: `${STATUS_GLYPH.skipped} **Skipped by design:** ${record.reason}.`
+    };
+  }
+  return {
+    status: "skipped",
+    statusLabel: statusText("skipped"),
+    result: cr.summary ?? "skipped",
+    proof: null,
+    line: `Code review skipped: ${cell(cr.summary, 300)}`
+  };
 }
 var settled = (s) => s === "passed" || s === "skipped";
 var MARKDOWN_LEAD = { strong: (s) => `**${s}**`, code, text: cell };

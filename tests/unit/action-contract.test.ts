@@ -33,6 +33,7 @@ import {
   normalizeFindingMessage as cjsNormalizeFindingMessage,
   parseInlineBody as cjsParseInlineBody,
   fitStatusDescription,
+  markHealthPending,
   INLINE_SENTINEL as CJS_INLINE_SENTINEL,
 } from '../../action/sticky-comment.cjs'
 
@@ -299,6 +300,11 @@ describe('action input contract', () => {
     expect(action).not.toMatch(/uses:\s+[^\s]+@v\d+/)
     expect(action).toMatch(/actions\/setup-node@[0-9a-f]{40} # v4/)
     expect(action).toMatch(/actions\/github-script@[0-9a-f]{40} # v7/)
+    const pendingAt = action.indexOf('Mark review health pending')
+    expect(pendingAt).toBeGreaterThan(action.indexOf('id: bootstrap'))
+    expect(pendingAt).toBeLessThan(action.indexOf('Reject executable lanes on untrusted pull requests'))
+    expect(action).toContain("if: github.event_name == 'pull_request'")
+    expect(action).toContain('markHealthPending')
   })
 
   it('keeps the repository workflow on a pinned action and runs local action checks without secrets', async () => {
@@ -762,6 +768,7 @@ describe('action review poster (U3)', () => {
     'GITHUB_WORKSPACE',
     'GITHUB_SERVER_URL',
     'GITHUB_RUN_ID',
+    'GITHUB_RUN_ATTEMPT',
     'VISION_E2E_WORKING_DIR',
     'ARGUS_REPORT_DIR',
     'ARGUS_RUN_DISABLED',
@@ -778,6 +785,7 @@ describe('action review poster (U3)', () => {
     process.env.GITHUB_WORKSPACE = workspace
     process.env.GITHUB_SERVER_URL = 'https://github.com'
     process.env.GITHUB_RUN_ID = '1'
+    delete process.env.GITHUB_RUN_ATTEMPT
     process.env.ARGUS_RUN_DISABLED = '1'
     delete process.env.VISION_E2E_WORKING_DIR
     delete process.env.ARGUS_REPORT_DIR
@@ -860,7 +868,10 @@ describe('action review poster (U3)', () => {
           createComment: record('createComment'),
           updateComment: record('updateComment'),
         },
-        repos: { createCommitStatus: record('createCommitStatus') },
+        repos: {
+          createCommitStatus: record('createCommitStatus'),
+          listCommitStatusesForRef: async () => ({ data: [] }),
+        },
       },
     }
     const context = {
@@ -1536,7 +1547,7 @@ describe('action review poster (U3)', () => {
       assertBounded(statuses)
     })
 
-    it('AE4 moved live head: health fails on the new head for completed and skipped runs', async () => {
+    it('AE4 moved live head: health fails on the event head for completed and skipped runs', async () => {
       for (const report of [
         codeReview({ outcome: { outcome: 'clean' }, ...headFields }),
         codeReview({
@@ -1556,7 +1567,7 @@ describe('action review poster (U3)', () => {
         expect(statuses).toHaveLength(1)
         expect(statuses[0].params.context).toBe('argus-reviewer/health')
         expect(statuses[0].params.state).toBe('failure')
-        expect(statuses[0].params.sha).toBe(live)
+        expect(statuses[0].params.sha).toBe(HEAD)
         expect(statuses[0].params.description).toBe(
           '◌ did not run · head moved · re-run on the new head',
         )
@@ -1577,6 +1588,29 @@ describe('action review poster (U3)', () => {
       const sticky = calls.find((x) => x.method === 'createComment')!.params.body as string
       expect(sticky).toContain('### Argus: – skipped by design')
       assertBounded(statuses)
+    })
+
+    it('disabled suppresses inline reviews and findings statuses even when a completed report exists', async () => {
+      process.env.ARGUS_ENABLED = '1'
+      const inline = comment('a.ts', 3, '**argus-reviewer bug:** should not post')
+      await writeReport(
+        codeReview({
+          reviewComments: [inline],
+          reviewEvent: 'request_changes',
+          outcome: { outcome: 'findings' },
+          ...headFields,
+        }),
+      )
+      const prRun = makeRuntime(PR)
+      await run(prRun.runtime)
+      expect(prRun.calls.filter((x) => x.method === 'createReview')).toHaveLength(0)
+      expect(
+        statusCalls(prRun.calls).map((x) => x.params.context),
+      ).toEqual(['argus-reviewer/health'])
+
+      const pushRun = makeRuntime({ context: { eventName: 'push', payload: {} } })
+      await run(pushRun.runtime)
+      expect(statusCalls(pushRun.calls)).toHaveLength(0)
     })
 
     it.each([
@@ -1609,6 +1643,7 @@ describe('action review poster (U3)', () => {
           ok: false,
           skipped: true,
           outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+          ...headFields,
         }),
       )
       const { runtime, calls } = makeRuntime(PR)
@@ -1691,6 +1726,97 @@ describe('action review poster (U3)', () => {
       })
       await run(runtime)
       expect(statusCalls(calls)).toHaveLength(0)
+    })
+
+    it('refuses to let an older run or attempt overwrite a newer status', async () => {
+      for (const target of [
+        'https://github.com/o/r/actions/runs/99?pr=7&attempt=1',
+        'https://github.com/o/r/actions/runs/1?pr=7&attempt=2',
+      ]) {
+        await writeReport(codeReview({ outcome: { outcome: 'clean' }, ...headFields }))
+        const { runtime, calls } = makeRuntime(PR)
+        runtime.github.rest.repos.listCommitStatusesForRef = async () => ({
+          data: [
+            {
+              context: 'argus-reviewer/health',
+              state: 'success',
+              target_url: target,
+              created_at: '2026-12-25T00:00:00Z',
+            },
+            {
+              context: 'argus-reviewer',
+              state: 'success',
+              target_url: target,
+              created_at: '2026-12-25T00:00:00Z',
+            },
+          ],
+        })
+        await run(runtime)
+        expect(statusCalls(calls)).toHaveLength(0)
+      }
+    })
+
+    it('fails closed without writing when existing statuses cannot be listed', async () => {
+      await writeReport(codeReview({ outcome: { outcome: 'clean' }, ...headFields }))
+      const { runtime, calls, warnings } = makeRuntime(PR)
+      runtime.github.rest.repos.listCommitStatusesForRef = async () => {
+        throw new Error('HTTP 403')
+      }
+      await run(runtime)
+      expect(statusCalls(calls)).toHaveLength(0)
+      expect(warnings.length).toBeGreaterThan(0)
+    })
+
+    it('publishes a health failure when one head is shared by another PR', async () => {
+      await writeReport(codeReview({ outcome: { outcome: 'clean' }, ...headFields }))
+      const { runtime, calls } = makeRuntime(PR)
+      runtime.github.rest.repos.listCommitStatusesForRef = async () => ({
+        data: [
+          {
+            context: 'argus-reviewer/health',
+            state: 'success',
+            target_url: 'https://github.com/o/r/actions/runs/99?pr=8&attempt=1',
+            created_at: '2026-12-25T00:00:00Z',
+          },
+          {
+            context: 'argus-reviewer',
+            state: 'success',
+            target_url: 'https://github.com/o/r/actions/runs/99?pr=8&attempt=1',
+            created_at: '2026-12-25T00:00:00Z',
+          },
+        ],
+      })
+      await run(runtime)
+      const statuses = statusCalls(calls)
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0].params.context).toBe('argus-reviewer/health')
+      expect(statuses[0].params.state).toBe('failure')
+      expect(statuses[0].params.description).toBe(
+        '◌ did not run · head shared by multiple PRs · split the pull requests',
+      )
+      expect(statuses[0].params.target_url).toBe(
+        'https://github.com/o/r/actions/runs/1?pr=7&attempt=1',
+      )
+    })
+
+    it('marks health pending at run start with a PR and attempt identity', async () => {
+      process.env.GITHUB_RUN_ATTEMPT = '2'
+      const { runtime, calls } = makeRuntime(PR)
+      const wrote = await markHealthPending(runtime)
+      expect(wrote).toBe(true)
+      const statuses = statusCalls(calls)
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0].params).toMatchObject({
+        state: 'pending',
+        context: 'argus-reviewer/health',
+        description: '◌ pending · review in progress',
+        sha: HEAD,
+        target_url: 'https://github.com/o/r/actions/runs/1?pr=7&attempt=2',
+      })
+
+      const push = makeRuntime({ context: { eventName: 'push', payload: {} } })
+      expect(await markHealthPending(push.runtime)).toBe(false)
+      expect(statusCalls(push.calls)).toHaveLength(0)
     })
 
     it('one status write failing does not block the other', async () => {

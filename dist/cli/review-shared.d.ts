@@ -213,6 +213,10 @@ export interface CodeReviewReport {
      */
     persistPayload?: string;
 }
+/** True only when at least one changed file carries usable patch text. */
+export declare function hasUsablePatch(files: readonly {
+    patch?: string;
+}[]): boolean;
 export declare function fetchPrFiles(repo: string, pr: string, token: string, ctx: Ctx): Promise<PrFile[] | undefined>;
 export interface IncrementalBaseline {
     kind: 'incremental' | 'full' | 'equal';
@@ -285,6 +289,8 @@ export declare function parseCodeReview(content: string): {
     summary: string | undefined;
     verdict: 'pass' | 'needs_changes' | 'approve';
     findings: CodeReviewReport['findings'];
+    /** True only when the response satisfies the required review shape. */
+    valid: boolean;
 };
 /**
  * KTD1 — a surviving synthesized finding's suggestion is restored verbatim

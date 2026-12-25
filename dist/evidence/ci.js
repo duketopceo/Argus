@@ -157,11 +157,11 @@ export async function fetchCompare(repo, base, head, token, ctx) {
         }
         const batch = Array.isArray(data.files) ? data.files : [];
         for (const f of batch) {
-            if (typeof f.filename !== 'string' || typeof f.patch !== 'string' || f.patch === '')
+            if (typeof f.filename !== 'string' || f.filename === '')
                 continue;
             files.push({
                 filename: f.filename,
-                patch: f.patch,
+                ...(typeof f.patch === 'string' && f.patch.length > 0 ? { patch: f.patch } : {}),
                 ...(typeof f.previous_filename === 'string'
                     ? { previous_filename: f.previous_filename }
                     : {}),

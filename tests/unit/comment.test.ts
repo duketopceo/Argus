@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 
 import {
   conclusionFromReport,
+  manifestRow,
   renderCommentHead,
   renderManifestComment,
   renderMissingKeyComment,
   SENTINEL,
 } from '../../src/report/comment.js'
 import { RunReport } from '../../src/report/run.js'
+import { manifestToRunView } from '../../src/report/viewmodel.js'
 import { fixtureManifest } from '../fixtures/manifest.js'
 
 const meta = { version: '0.4.0', runUrl: 'https://github.com/run/1' }
@@ -61,6 +63,46 @@ describe('renderManifestComment', () => {
   it('omits the run link when there is none', () => {
     const body = renderManifestComment(fixtureManifest(), { version: '0.4.0' })
     expect(body).toContain('<sub>Argus 0.4.0 · self-hosted, BYOK</sub>')
+  })
+})
+
+describe('manifestRow review skip typing', () => {
+  it('shows a manifest-backed review lane as did-not-run when its outcome did not run', () => {
+    const lane = manifestToRunView(fixtureManifest()).lanes.find((l) => l.lane === 'review')!
+    const row = manifestRow(lane, {
+      ok: false,
+      skipped: true,
+      outcome: { outcome: 'did-not-run', cause: 'no reviewable lanes' },
+    })
+    expect(row.status).toBe('unavailable')
+    expect(row.statusLabel).toBe('◌ did not run')
+    expect(row.result).toBe('did not run · no reviewable lanes')
+    expect(row.proof).toBe('none')
+    expect(row.spend).toBe('')
+  })
+
+  it('shows a manifest-backed review lane as skipped by design only for skipped-by-design', () => {
+    const lane = manifestToRunView(fixtureManifest()).lanes.find((l) => l.lane === 'review')!
+    const row = manifestRow(lane, {
+      ok: false,
+      skipped: true,
+      outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+    })
+    expect(row.status).toBe('skipped')
+    expect(row.statusLabel).toBe('– skipped by design')
+    expect(row.result).toBe('skipped by design · empty diff')
+    expect(row.proof).toBeNull()
+  })
+
+  it('does not rewrite a non-review lane from a skipped review report', () => {
+    const lane = manifestToRunView(fixtureManifest()).lanes.find((l) => l.lane === 'flow')!
+    const row = manifestRow(lane, {
+      ok: false,
+      skipped: true,
+      outcome: { outcome: 'did-not-run', cause: 'runtime error' },
+    })
+    expect(row.status).toBe(lane.status)
+    expect(row.result).toBe(lane.reason ?? lane.summary ?? '')
   })
 })
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { main } from '../../src/cli.js'
-import { fetchPrFiles } from '../../src/cli/review-shared.js'
+import { fetchPrFiles, hasUsablePatch } from '../../src/cli/review-shared.js'
 import type { VisionClient } from '../../src/engine/loop.js'
 import type { CallCost, CallKind } from '../../src/vision/cost.js'
 import type { JsonSchema, Message } from '../../src/vision/openrouter.js'
@@ -169,6 +169,17 @@ describe('producer review outcomes', () => {
     expect(report.outcome).toEqual({ outcome: 'findings' })
   })
 
+  it('records an invalid model response as did not run, never clean', async () => {
+    const { repo, reportDir } = await makeDir()
+    await materializeRepo(repo, reportDir)
+    const { code, report } = await runReview(repo, {}, new StubClient([{ content: 'not json' }]))
+    expect(code).toBe(0)
+    expect(report.skipped).toBe(false)
+    expect(report.verdict).toBe('needs_changes')
+    expect(report.summary).toContain('model response(s) were invalid')
+    expect(report.outcome).toEqual({ outcome: 'did-not-run', cause: 'runtime error' })
+  })
+
   it('records missing GitHub token as did not run', async () => {
     const { repo, reportDir } = await makeDir()
     await materializeRepo(repo, reportDir, { change: false })
@@ -226,5 +237,22 @@ describe('producer review outcomes', () => {
 
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify([]), { status: 200 }))
     expect(await fetchPrFiles('o/r', '7', 'tok', ctx)).toEqual([])
+  })
+
+  it('retains changed files whose patch text is absent', async () => {
+    const ctx = {
+      cwd: tmpdir(),
+      env: {},
+      out: () => {},
+      err: () => {},
+    } as Parameters<typeof fetchPrFiles>[3]
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response(JSON.stringify([{ filename: 'empty.ts' }]), { status: 200 }),
+    )
+    expect(await fetchPrFiles('o/r', '7', 'tok', ctx)).toEqual([{ filename: 'empty.ts' }])
+    expect(hasUsablePatch([{ patch: '' }])).toBe(false)
+    expect(hasUsablePatch([{}])).toBe(false)
+    expect(hasUsablePatch([{ patch: '@@ -1 +1 @@' }])).toBe(true)
   })
 })

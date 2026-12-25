@@ -218,6 +218,19 @@ runs:
         ARGUS_REVIEW_INSTRUCTIONS: ${{ inputs.review-instructions }}
       run: node "$ARGUS_ACTION_PATH/bootstrap.mjs"
 
+    - name: Mark review health pending
+      if: github.event_name == 'pull_request'
+      uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+      env:
+        ARGUS_ACTION_PATH: ${{ github.action_path }}
+      with:
+        github-token: ${{ github.token }}
+        script: |
+          const path = require('path');
+          const actionPath = process.env.ARGUS_ACTION_PATH;
+          const { markHealthPending } = require(path.join(actionPath, 'sticky-comment.cjs'));
+          return await markHealthPending({ github, context, core });
+
     - name: Reject executable lanes on untrusted pull requests
       if: >-
         inputs.enabled != 'false' && (

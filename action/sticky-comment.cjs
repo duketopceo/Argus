@@ -138,6 +138,17 @@ function manifestLaneRows(manifest, codeReview) {
     if (lane.selected !== true) {
       return { lane: lane.lane, status: 'skipped', result: 'not selected', proof: null, spend: '' }
     }
+    if (lane.lane === 'review' && codeReview?.skipped === true) {
+      const p = skipPresentation(codeReview)
+      return {
+        lane: lane.lane,
+        status: p.status,
+        statusLabel: p.statusLabel,
+        result: p.result,
+        proof: p.proof,
+        spend: '',
+      }
+    }
     const usage = lane.usage || {}
     return {
       lane: lane.lane,
@@ -1511,6 +1522,146 @@ function statusDescription({ conclusion, hasKey, ok, report, codeReview, manifes
   return fitStatusDescription(parts)
 }
 
+const REVIEW_HEALTH_PENDING_DESCRIPTION = `${STATUS_GLYPH.unavailable} pending · review in progress`
+const REVIEW_HEALTH_CONFLICT_DESCRIPTION =
+  `${STATUS_GLYPH.unavailable} did not run · head shared by multiple PRs · split the pull requests`
+
+function parseStatusIdentity(targetUrl) {
+  if (typeof targetUrl !== 'string') return undefined
+  const match = targetUrl.match(/\/actions\/runs\/(\d+)(?:[/?#]|$)/)
+  if (!match) return undefined
+  let attempt = 1
+  let pr
+  const query = targetUrl.includes('?') ? targetUrl.slice(targetUrl.indexOf('?') + 1) : ''
+  for (const pair of query.split('&')) {
+    const [key, value] = pair.split('=')
+    if (key === 'attempt' && /^\d+$/.test(value ?? '')) attempt = Number(value)
+    if (key === 'pr' && /^\d+$/.test(value ?? '')) pr = Number(value)
+  }
+  return { runId: match[1], attempt, pr }
+}
+
+function compareRunIds(a, b) {
+  const left = BigInt(a)
+  const right = BigInt(b)
+  if (left === right) return 0
+  return left > right ? 1 : -1
+}
+
+function statusTargetUrl(runUrl, pullNumber, attempt) {
+  const params = []
+  if (typeof pullNumber === 'number' && Number.isFinite(pullNumber)) params.push(`pr=${pullNumber}`)
+  params.push(`attempt=${attempt}`)
+  return `${runUrl}${runUrl.includes('?') ? '&' : '?'}${params.join('&')}`
+}
+
+function currentRunAttempt() {
+  const parsed = Number(process.env.GITHUB_RUN_ATTEMPT || '1')
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1
+}
+
+async function writeAuthoritativeStatus(runtime, opts) {
+  const gh = runtime?.github ?? github
+  const { owner, repo, sha, state, description, context: statusContext, targetUrl, what, onError } = opts
+  if (typeof sha !== 'string' || sha === '') return false
+  const current = opts.identity ?? parseStatusIdentity(targetUrl)
+  const repoApi = gh?.rest?.repos
+  if (repoApi && typeof repoApi.listCommitStatusesForRef === 'function') {
+    let existing
+    try {
+      const response = await repoApi.listCommitStatusesForRef({
+        owner,
+        repo,
+        ref: sha,
+        per_page: 100,
+      })
+      existing = Array.isArray(response?.data) ? response.data : []
+    } catch (e) {
+      if (onError) await onError(what, e)
+      else runtime?.core?.warning?.(`Argus could not ${what}: ${e?.message ?? 'unknown error'}`)
+      return false
+    }
+    let newest
+    for (const status of existing) {
+      if (status?.context !== statusContext) continue
+      if (!newest || Date.parse(status.created_at) >= Date.parse(newest.created_at)) newest = status
+    }
+    if (newest !== undefined) {
+      const prior = parseStatusIdentity(newest.target_url)
+      if (
+        current?.pr !== undefined &&
+        prior?.pr !== undefined &&
+        current.pr !== prior.pr
+      ) {
+        if (statusContext === REVIEW_HEALTH_CONTEXT) {
+          try {
+            await repoApi.createCommitStatus({
+              owner,
+              repo,
+              sha,
+              state: 'failure',
+              description: REVIEW_HEALTH_CONFLICT_DESCRIPTION,
+              context: REVIEW_HEALTH_CONTEXT,
+              target_url: targetUrl,
+            })
+          } catch (e) {
+            if (onError) await onError(what, e)
+          }
+        }
+        return false
+      }
+      if (prior?.runId !== undefined && current?.runId !== undefined) {
+        const order = compareRunIds(current.runId, prior.runId)
+        if (order < 0) return false
+        if (order === 0 && current.attempt < prior.attempt) return false
+      }
+    }
+  }
+  try {
+    await repoApi.createCommitStatus({
+      owner,
+      repo,
+      sha,
+      state,
+      description,
+      context: statusContext,
+      target_url: targetUrl,
+    })
+    return true
+  } catch (e) {
+    if (onError) await onError(what, e)
+    else runtime?.core?.warning?.(`Argus could not ${what}: ${e?.message ?? 'unknown error'}`)
+    return false
+  }
+}
+
+async function markHealthPending(runtime) {
+  const ctx = runtime?.context
+  if (ctx?.eventName !== 'pull_request') return false
+  const pr = ctx?.payload?.pull_request
+  const sha = pr?.head?.sha
+  if (typeof sha !== 'string' || sha === '') return false
+  const owner = ctx?.repo?.owner
+  const repo = ctx?.repo?.repo
+  const runId = (process.env.GITHUB_RUN_ID ?? '').trim()
+  const runUrl = `${process.env.GITHUB_SERVER_URL}/${owner}/${repo}/actions/runs/${runId}`
+  const pullNumber =
+    typeof pr?.number === 'number' && Number.isFinite(pr.number) ? pr.number : undefined
+  const attempt = currentRunAttempt()
+  const identity = runId === '' ? undefined : { runId, attempt, pr: pullNumber }
+  return await writeAuthoritativeStatus(runtime, {
+    owner,
+    repo,
+    sha,
+    state: 'pending',
+    description: REVIEW_HEALTH_PENDING_DESCRIPTION,
+    context: REVIEW_HEALTH_CONTEXT,
+    targetUrl: statusTargetUrl(runUrl, pullNumber, attempt),
+    identity,
+    what: 'mark the review health commit status pending',
+  })
+}
+
 async function main() {
   const pr = context.payload && context.payload.pull_request
   const owner = context.repo.owner
@@ -1596,9 +1747,10 @@ async function main() {
   // truthful. The review posts BEFORE the sticky so retry-ladder drops land
   // in that note too; a plan of undefined (old-format or stale report) makes
   // postInlineComments a no-op with no API calls.
-  const inlinePlan = hasKey ? await planInlineComments(pr, codeReview) : undefined
-  if (pr) await postInlineComments(pr, inlinePlan)
   const disabled = process.env.ARGUS_ENABLED === '1'
+  const inlinePlan =
+    hasKey && !disabled ? await planInlineComments(pr, codeReview) : undefined
+  if (pr && !disabled) await postInlineComments(pr, inlinePlan)
   const body = renderSticky({
     hasKey,
     disabled,
@@ -1653,21 +1805,27 @@ async function main() {
       })
     : undefined
 
+  const runId = (process.env.GITHUB_RUN_ID ?? '').trim()
+  const attempt = currentRunAttempt()
   const writeStatus = async ({ sha, state, description, context: statusContext, what }) => {
     if (typeof sha !== 'string' || sha === '') return
-    try {
-      await github.rest.repos.createCommitStatus({
+    const targetUrl = statusTargetUrl(runUrl, pullNumber, attempt)
+    const identity = runId === '' ? undefined : { runId, attempt, pr: pullNumber }
+    await writeAuthoritativeStatus(
+      { github, core },
+      {
         owner,
         repo,
         sha,
         state,
         description,
         context: statusContext,
-        target_url: runUrl,
-      })
-    } catch (e) {
-      await reportWriteFailure(what, e, 'statuses: write')
-    }
+        targetUrl,
+        identity,
+        what,
+        onError: (failedWhat, e) => reportWriteFailure(failedWhat, e, 'statuses: write'),
+      },
+    )
   }
 
   if (health !== undefined && health.targetSha !== undefined) {
@@ -1688,7 +1846,7 @@ async function main() {
         findingsOutcome = health.outcome
         findingsSha = health.targetSha
       }
-    } else if (reportPresent) {
+    } else if (reportPresent && !disabled) {
       findingsOutcome = completedOutcomeOf({
         outcome: codeReview.outcome,
         legacyCompleted,
@@ -1766,4 +1924,7 @@ module.exports = {
   fitStatusDescription,
   statusDescription,
   reviewBody,
+  normalizeReviewOutcomeRecord,
+  markHealthPending,
+  writeAuthoritativeStatus,
 }

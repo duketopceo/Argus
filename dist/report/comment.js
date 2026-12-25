@@ -91,6 +91,17 @@ export function manifestRow(lane, cr) {
     if (!lane.selected) {
         return { lane: lane.lane, status: 'skipped', result: 'not selected', proof: null, spend: '' };
     }
+    if (lane.lane === 'review' && cr?.skipped === true) {
+        const p = skipPresentation(cr);
+        return {
+            lane: lane.lane,
+            status: p.status,
+            statusLabel: p.statusLabel,
+            result: p.result,
+            proof: p.proof,
+            spend: '',
+        };
+    }
     return {
         lane: lane.lane,
         status: lane.status,

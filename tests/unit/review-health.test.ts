@@ -85,11 +85,11 @@ describe('review health classifier (KTD1)', () => {
       cause: 'head moved',
       state: 'failure',
       findingsAllowed: false,
-      targetSha: OTHER,
+      targetSha: HEAD,
     })
   })
 
-  it('classifies an empty diff as skipped-by-design', () => {
+  it('classifies an empty diff as skipped-by-design only when bound to the live head', () => {
     const r = run({ outcome: { outcome: 'skipped-by-design', reason: 'empty diff' } })
     expect(r).toMatchObject({
       outcome: 'skipped-by-design',
@@ -98,6 +98,18 @@ describe('review health classifier (KTD1)', () => {
       findingsAllowed: false,
     })
     expect(r.description).toBe('– skipped by design · empty diff')
+    expect(run({
+      outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+      reviewedHeadSha: undefined,
+    }).cause).toBe('stale or missing report')
+    expect(run({
+      outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+      reportHeadSha: undefined,
+    }).cause).toBe('stale or missing report')
+    expect(run({
+      outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+      reviewedHeadSha: OTHER,
+    }).cause).toBe('head moved')
   })
 
   it('never turns a report claiming disabled into a green skip', () => {
@@ -137,14 +149,14 @@ describe('review health classifier (KTD1)', () => {
     expect(r.targetSha).toBeUndefined()
   })
 
-  it('classifies a moved live head on the new live SHA', () => {
+  it('binds a moved live head failure to the event head', () => {
     const r = run({ liveHeadSha: OTHER })
     expect(r).toMatchObject({
       outcome: 'did-not-run',
       cause: 'head moved',
       state: 'failure',
       findingsAllowed: false,
-      targetSha: OTHER,
+      targetSha: HEAD,
     })
     expect(r.description).toContain('◌ did not run · head moved · re-run on the new head')
   })
