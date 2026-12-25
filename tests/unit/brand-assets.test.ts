@@ -368,7 +368,7 @@ describe('alert-glance mark motion (DESIGN.md A1/A14, section 6.5)', () => {
     const hash = createHash('sha256')
     const sources = readdirSync(dir, { withFileTypes: true })
       .filter((e) => e.isFile() && e.name.endsWith('.blood'))
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     for (const entry of sources) hash.update(readFileSync(join(dir, entry.name)))
     return hash.digest('hex')
   }

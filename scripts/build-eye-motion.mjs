@@ -25,7 +25,7 @@ export function eyeMotionSourceHash(root = ROOT) {
   const hash = createHash('sha256')
   for (const entry of readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isFile() && e.name.endsWith('.blood'))
-    .sort((a, b) => a.name.localeCompare(b.name))) {
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     hash.update(readFileSync(join(dir, entry.name)))
   }
   return hash.digest('hex')
