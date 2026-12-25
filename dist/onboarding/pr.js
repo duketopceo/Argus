@@ -5,20 +5,22 @@
  * Shells out to the local `git` and `gh` through the injected ExecFn, so the
  * user's own credentials do the pushing and nothing about the repo reaches
  * Argus. The scaffold is committed in a throwaway git worktree, never in the
- * user's checkout. This module never reads, prints or transmits
- * OPENROUTER_API_KEY: the PR only names the secret and links to the page
- * where the user adds it themselves.
+ * user's checkout. The optional prepare hook may run the local onboarding
+ * flow, which reads OPENROUTER_API_KEY for preflight and a local receipt and
+ * can send it to gh over stdin after confirmation. This module itself never
+ * prints the key, and noninteractive init --pr never reads it.
  */
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ghSubprocessEnv } from '../github/host.js';
+import { resolveOrigin } from './origin.js';
 import { CliError } from '../ui/errors.js';
+import { scrubbedExec } from './subprocess.js';
 import { renderPrBody, validateBranch } from './pr-content.js';
 import { renderScaffold } from './scaffold.js';
 export { DEFAULT_BRANCH, renderPrBody, validateBranch, validateRepo } from './pr-content.js';
-const CONFIG_NAMES = [
+export const CONFIG_NAMES = [
     'argus-reviewer.config.ts',
     'argus-reviewer.config.json',
     'vision-e2e.config.ts',
@@ -26,34 +28,24 @@ const CONFIG_NAMES = [
 ];
 const SHORT_MS = 30_000;
 const NET_MS = 120_000;
-/**
- * {host, owner/name} from a git remote URL — https or ssh, github.com or a
- * GHE host, with or without .git. The host must not contain whitespace.
- */
-function parseGitRemote(url) {
-    const m = url
-        .trim()
-        .match(/^(?:https?:\/\/|git@)([^\s/:]+)[:/]([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/);
-    return m?.[1] !== undefined && m[2] !== undefined ? { host: m[1], repo: m[2] } : undefined;
-}
 function fail(message, fix) {
     return new CliError('COMMAND_FAILED', message, fix !== undefined ? { fix } : {});
 }
 export async function initPr(opts) {
-    const { cwd, exec, branch } = opts;
+    const { cwd, branch } = opts;
+    const exec = scrubbedExec(opts.exec);
     const git = (args, ms = SHORT_MS) => exec('git', ['-C', cwd, ...args], ms);
     // 1. Which repo. The checkout's origin is the push target, so --repo may
     //    only confirm it, never redirect it.
-    const originRes = await git(['remote', 'get-url', 'origin']);
-    const remote = originRes.code === 0 ? parseGitRemote(originRes.stdout) : undefined;
-    if (remote === undefined) {
+    const origin = await resolveOrigin(cwd, exec);
+    if (origin === undefined) {
         throw fail('this checkout has no GitHub remote named origin to push the onboarding branch to', 'git remote add origin https://<host>/<owner>/<name>.git');
     }
     // `gh` targets GH_HOST when set — on a GHE checkout the origin remote's
     // host is the source of truth, so every gh call below gets it in env.
-    const ghEnv = ghSubprocessEnv(`https://${remote.host}`);
+    const { ghEnv, webBase } = origin;
     const gh = (args, ms = SHORT_MS) => exec('gh', args, ms, Object.keys(ghEnv).length > 0 ? ghEnv : undefined);
-    const originRepo = remote.repo;
+    const originRepo = origin.repo;
     if (opts.repo !== undefined && opts.repo.toLowerCase() !== originRepo.toLowerCase()) {
         throw fail(`--repo ${opts.repo} does not match this checkout's origin (${originRepo})`, `run it from a checkout of ${opts.repo}, or drop --repo`);
     }
@@ -87,6 +79,14 @@ export async function initPr(opts) {
     }
     // 4. Base branch.
     const base = await defaultBranch(git, gh, repo);
+    // 4b. Optional pre-PR gate: can stop before any branch/worktree/push/PR mutation.
+    let preparation;
+    if (opts.prepare !== undefined) {
+        const prepared = await opts.prepare(origin);
+        if (prepared.kind === 'stop')
+            return { kind: 'stopped', code: prepared.code };
+        preparation = prepared;
+    }
     // 5. Branch: reuse whatever already exists, otherwise create and push it.
     const remoteHas = (await git(['ls-remote', '--exit-code', '--heads', 'origin', branch], NET_MS)).code === 0;
     const localHas = (await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).code === 0;
@@ -106,7 +106,8 @@ export async function initPr(opts) {
             repo,
             budgetUsd: opts.budgetUsd,
             paths: files.map((f) => f.path),
-            webBase: `https://${remote.host}`,
+            webBase,
+            ...(preparation?.onboarding !== undefined ? { onboarding: preparation.onboarding } : {}),
         }), 'utf8');
         const created = await gh([
             'pr',
@@ -126,7 +127,14 @@ export async function initPr(opts) {
         if (created.code !== 0 || url === undefined) {
             throw fail(`gh pr create failed: ${firstLine(created.stderr) || firstLine(created.stdout)}`);
         }
-        return { kind: 'created', url, repo, branch };
+        return {
+            kind: 'created',
+            url,
+            repo,
+            branch,
+            exitCode: preparation?.exitCode ?? 0,
+            ...(preparation?.onboarding !== undefined ? { onboarding: preparation.onboarding } : {}),
+        };
     }
     finally {
         await rm(bodyDir, { recursive: true, force: true });

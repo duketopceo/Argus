@@ -24,12 +24,16 @@ From a checkout of your GitHub repository, with `git` and the GitHub CLI (`gh au
 npx -p argus-reviewer-e2e argus-reviewer init --pr
 ```
 
-This opens a pull request that adds the Argus workflows, a config and a smoke test. Nothing runs until you merge it. Then:
+This opens a pull request that adds the Argus workflows, a config and a smoke test. Nothing runs until you merge it.
 
-1. Add `OPENROUTER_API_KEY` as a repository secret (the PR links to the exact page, or run `gh secret set OPENROUTER_API_KEY --repo owner/name`).
+In an interactive terminal, the command first verifies your OpenRouter key and configured models (metadata only, no model calls), can mint a key with a `$5` limit and 30-day expiry through OpenRouter auth, offers to save the repository secret after explicit confirmation, and runs a billed first-review receipt before opening the PR. A failed receipt or secret write still opens the PR but exits nonzero. A hard key/model failure or cancelled auth stops before any branch or PR mutation. Local shell runs still need their own `OPENROUTER_API_KEY` even after the repository secret is saved.
+
+Noninteractive `init --pr` runs (piped stdin, stdout not a terminal, or CI) skip all of that: they never read your key, prompt, fetch key metadata, or run a review. Noninteractive plain `init` only checks whether `OPENROUTER_API_KEY` is set and never prints or sends its value. Then:
+
+1. Confirm `OPENROUTER_API_KEY` is configured as a repository secret. The interactive flow may already have written it; otherwise add it with the link in the PR or `gh secret set OPENROUTER_API_KEY --repo owner/name`.
 2. Review and merge the PR. Every pull request after that gets a review.
 
-The npm package is `argus-reviewer-e2e`; `argus-reviewer` is its command. Before the package is installed, `npx` needs `-p argus-reviewer-e2e` to find it (there is no npm package named `argus-reviewer`). `init --pr` uses your own `git` and `gh`, so your credentials do the pushing. Optional flags: `--repo owner/name` (must match the checkout's `origin`) and `--branch <name>` (default `argus/onboarding`). It never overwrites existing files, reports the existing PR instead of opening a second one, and never reads your OpenRouter key. Details, defaults, what is sent to the model provider, and troubleshooting: [`docs/onboarding.md`](docs/onboarding.md).
+The npm package is `argus-reviewer-e2e`; `argus-reviewer` is its command. Before the package is installed, `npx` needs `-p argus-reviewer-e2e` to find it (there is no npm package named `argus-reviewer`). `init --pr` uses your own `git` and `gh`, so your credentials do the pushing. Optional flags: `--repo owner/name` (must match the checkout's `origin`) and `--branch <name>` (default `argus/onboarding`). It never overwrites existing files and reports the existing PR instead of opening a second one. Details, defaults, what is sent to the model provider, and troubleshooting: [`docs/onboarding.md`](docs/onboarding.md). Run `npx -p argus-reviewer-e2e argus-reviewer doctor` for a read-only diagnosis of config, key, models, and repository secret age.
 
 ### Manual setup
 
@@ -42,7 +46,7 @@ npx argus-reviewer init          # config, a smoke test, and the PR workflow
 
 <img src="docs/assets/demo/init.gif" width="1100" alt="Terminal: argus-reviewer init writes the config, a smoke test and two workflow files, then checks the environment. The OpenRouter key is reported as not set, Playwright chromium is found, and the default lane is code review." />
 
-`init` checks your environment and tells you what is missing. Add `OPENROUTER_API_KEY` to your shell and to the repository secrets, commit the files, and every pull request gets a review.
+`init` checks your environment and tells you what is missing. In an interactive terminal it also runs the key authorization, preflight, optional repository-secret setup, and first-review receipt described above. Add `OPENROUTER_API_KEY` to your shell and to the repository secrets, commit the files, and every pull request gets a review.
 
 A GitHub App that opens the onboarding PR on install is live for self-hosting — register your own and it opens the same PR `init --pr` does: [`docs/self-host-app.md`](docs/self-host-app.md). A hosted public App is pending registration; see [`docs/onboarding.md`](docs/onboarding.md).
 
@@ -119,7 +123,7 @@ The action tags every call with `ARGUS_REVIEWER_TRACE` (repository, PR, commit, 
 
 ## Security
 
-Argus treats pull request content as hostile. Untrusted checkouts never execute config code, fork PRs are gated behind the `argus-probe` label, secrets are filtered from model input and comment output, and the probe sandbox runs with no network and a read-only filesystem. Threat model: [`SECURITY.md`](SECURITY.md).
+Argus treats pull request content as hostile. Untrusted checkouts never execute config code, fork PRs are gated behind the `argus-probe` label, secrets are filtered from model input and comment output, and the probe sandbox runs with no network and a read-only filesystem. The hosted App and Worker never hold your OpenRouter key; the local CLI reads it for setup checks and reviews and sends it to `gh` over stdin only after confirmation. Threat model: [`SECURITY.md`](SECURITY.md).
 
 ## Configuration
 

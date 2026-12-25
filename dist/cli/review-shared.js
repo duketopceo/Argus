@@ -212,42 +212,26 @@ export async function loadFixture(dir, exec = defaultExec) {
  * is precisely the local-change case. The index is never touched
  * (`git add -N`/`stash` would mutate the user's repo state).
  */
-export async function loadLocalDiff(cwd, baseRef, exec = defaultExec, opts = {}) {
-    const base = await exec('git', ['-C', cwd, 'rev-parse', '--verify', `${baseRef}^{commit}`], 30_000);
-    if (base.code !== 0) {
-        return { error: `base ref "${baseRef}" does not resolve to a commit` };
-    }
-    const head = await exec('git', ['-C', cwd, 'rev-parse', 'HEAD'], 30_000);
-    if (head.code !== 0)
-        return { error: 'checkout has no HEAD commit' };
-    // Merge-base picks PR-style semantics ("what my branch changed"), not
-    // whatever happened to land on the base ref since. Unrelated histories
-    // fall back to the ref itself.
-    const mb = await exec('git', ['-C', cwd, 'merge-base', base.stdout.trim(), 'HEAD'], 30_000);
-    const baseSha = mb.code === 0 && mb.stdout.trim() !== '' ? mb.stdout.trim() : base.stdout.trim();
-    const headSha = head.stdout.trim();
-    const diff = await exec('git', 
-    // --no-ext-diff: a scanned repo's own .git/config can set diff.external
-    // to an arbitrary command; never execute it while producing the diff.
-    [...DIFF_PREFIX_FLAGS, '-C', cwd, 'diff', '--no-ext-diff', baseSha], 60_000);
-    if (diff.code !== 0) {
-        return { error: `git diff failed: ${diff.stderr.trim().slice(0, 200)}` };
-    }
-    const untracked = await exec('git', ['-C', cwd, 'ls-files', '-z', '--others', '--exclude-standard'], 30_000);
-    if (untracked.code !== 0) {
-        return { error: `git ls-files failed: ${untracked.stderr.trim().slice(0, 200)}` };
-    }
-    // Argus's own output dirs (report dir, live-log cache dir) exist before
-    // the diff is materialized — reviewing live.ndjson mid-write is
-    // self-referential noise, so untracked paths under them never land.
-    const excluded = (opts.excludeDirs ?? [])
-        .map((d) => relative(cwd, d).replace(/\\/g, '/').replace(/\/?$/, '/'))
-        .filter((p) => p !== '/' && !p.startsWith('../'));
-    let combined = diff.stdout;
-    for (const name of untracked.stdout.split('\0').filter((n) => n !== '')) {
+export function isSensitiveNewFilePath(name) {
+    const base = (name.split('/').pop() ?? name).toLowerCase();
+    return (base === '.env' ||
+        base.startsWith('.env.') ||
+        base.endsWith('.pem') ||
+        base.endsWith('.key') ||
+        base.startsWith('id_rsa') ||
+        base.startsWith('id_ed25519') ||
+        base.startsWith('credentials') ||
+        base === '.npmrc' ||
+        base === '.netrc');
+}
+async function diffAsNewFiles(cwd, names, excluded, exec, omitSensitive = false) {
+    let combined = '';
+    for (const name of names.split('\0').filter((n) => n !== '')) {
         if (excluded.some((p) => name.startsWith(p)))
             continue;
-        // --no-index exits 1 on differences — that is the success case here.
+        if (omitSensitive && isSensitiveNewFilePath(name))
+            continue;
+        // --no-index exits 1 on differences - that is the success case here.
         const part = await exec('git', [
             ...DIFF_PREFIX_FLAGS,
             '-C',
@@ -263,7 +247,13 @@ export async function loadLocalDiff(cwd, baseRef, exec = defaultExec, opts = {})
             continue;
         combined += part.stdout;
     }
-    const meta = {
+    return combined;
+}
+export async function loadLocalDiff(cwd, baseRef, exec = defaultExec, opts = {}) {
+    const excluded = (opts.excludeDirs ?? [])
+        .map((d) => relative(cwd, d).replace(/\\/g, '/').replace(/\/?$/, '/'))
+        .filter((p) => p !== '/' && !p.startsWith('../'));
+    const metaOf = (headSha, baseSha) => ({
         headSha,
         baseSha,
         baseRef: undefined,
@@ -275,8 +265,64 @@ export async function loadLocalDiff(cwd, baseRef, exec = defaultExec, opts = {})
         labelApprovedAt: undefined,
         title: undefined,
         body: undefined,
-    };
-    return { files: filesFromUnifiedDiff(combined), meta, diff: combined };
+    });
+    if (opts.scope?.kind === 'commit') {
+        const head = await exec('git', ['-C', cwd, 'rev-parse', 'HEAD'], 30_000);
+        if (head.code !== 0)
+            return { error: 'checkout has no HEAD commit' };
+        const parent = await exec('git', ['-C', cwd, 'rev-parse', '--verify', `${opts.scope.parentSha}^{commit}`], 30_000);
+        if (parent.code !== 0) {
+            return { error: `parent commit "${opts.scope.parentSha}" does not resolve` };
+        }
+        const diff = await exec('git', [...DIFF_PREFIX_FLAGS, '-C', cwd, 'diff', '--no-ext-diff', parent.stdout.trim(), 'HEAD'], 60_000);
+        if (diff.code !== 0) {
+            return { error: `git diff failed: ${diff.stderr.trim().slice(0, 200)}` };
+        }
+        return {
+            files: filesFromUnifiedDiff(diff.stdout),
+            meta: metaOf(head.stdout.trim(), parent.stdout.trim()),
+            diff: diff.stdout,
+        };
+    }
+    if (opts.scope?.kind === 'unborn') {
+        const listed = await exec('git', ['-C', cwd, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], 30_000);
+        if (listed.code !== 0) {
+            return { error: `git ls-files failed: ${listed.stderr.trim().slice(0, 200)}` };
+        }
+        const combined = await diffAsNewFiles(cwd, listed.stdout, excluded, exec, opts.omitSensitiveNewFiles === true);
+        return { files: filesFromUnifiedDiff(combined), meta: metaOf('unborn', 'empty'), diff: combined };
+    }
+    if (baseRef === undefined)
+        return { error: 'no base ref provided' };
+    const base = await exec('git', ['-C', cwd, 'rev-parse', '--verify', `${baseRef}^{commit}`], 30_000);
+    if (base.code !== 0) {
+        return { error: `base ref "${baseRef}" does not resolve to a commit` };
+    }
+    const head = await exec('git', ['-C', cwd, 'rev-parse', 'HEAD'], 30_000);
+    if (head.code !== 0)
+        return { error: 'checkout has no HEAD commit' };
+    // Merge-base picks PR-style semantics ("what my branch changed"), not
+    // whatever happened to land on the base ref since. Unrelated histories
+    // fall back to the ref itself.
+    const mb = await exec('git', ['-C', cwd, 'merge-base', base.stdout.trim(), 'HEAD'], 30_000);
+    const baseSha = mb.code === 0 && mb.stdout.trim() !== '' ? mb.stdout.trim() : base.stdout.trim();
+    const headSha = head.stdout.trim();
+    // --no-ext-diff: a scanned repo's own .git/config can set diff.external
+    // to an arbitrary command; never execute it while producing the diff.
+    const diff = await exec('git', [...DIFF_PREFIX_FLAGS, '-C', cwd, 'diff', '--no-ext-diff', baseSha], 60_000);
+    if (diff.code !== 0) {
+        return { error: `git diff failed: ${diff.stderr.trim().slice(0, 200)}` };
+    }
+    const untracked = await exec('git', ['-C', cwd, 'ls-files', '-z', '--others', '--exclude-standard'], 30_000);
+    if (untracked.code !== 0) {
+        return { error: `git ls-files failed: ${untracked.stderr.trim().slice(0, 200)}` };
+    }
+    // Argus's own output dirs (report dir, live-log cache dir) exist before
+    // the diff is materialized — reviewing live.ndjson mid-write is
+    // self-referential noise, so untracked paths under them never land.
+    const combined = diff.stdout +
+        await diffAsNewFiles(cwd, untracked.stdout, excluded, exec, opts.omitSensitiveNewFiles === true);
+    return { files: filesFromUnifiedDiff(combined), meta: metaOf(headSha, baseSha), diff: combined };
 }
 export function buildPatchChunks(files, contexts = {}) {
     return planChunks(files, contexts).map((c) => c.text);

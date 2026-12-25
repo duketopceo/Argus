@@ -182,6 +182,8 @@ export interface CodeReviewReport {
     tokens: number;
     model: string;
     budgetExceeded: boolean;
+    /** Why a skipped run stopped before producing a review, when known. */
+    skipReason?: string;
     /** Identity relationship between the report source and checkout. */
     headBinding?: HeadBinding;
     /** U16 — the reviewed range on local-diff runs (`--base`) and PR runs
@@ -251,6 +253,12 @@ export declare function loadFixture(dir: string, exec?: ExecFn): Promise<{
 } | {
     skipped: string;
 }>;
+export type LocalDiffScope = {
+    kind: 'commit';
+    parentSha: string;
+} | {
+    kind: 'unborn';
+};
 /**
  * `--base <ref>` seam: review the local diff with zero GitHub context —
  * the canonical "review my work" path for agents and local users (U16).
@@ -261,8 +269,11 @@ export declare function loadFixture(dir: string, exec?: ExecFn): Promise<{
  * is precisely the local-change case. The index is never touched
  * (`git add -N`/`stash` would mutate the user's repo state).
  */
-export declare function loadLocalDiff(cwd: string, baseRef: string, exec?: ExecFn, opts?: {
+export declare function isSensitiveNewFilePath(name: string): boolean;
+export declare function loadLocalDiff(cwd: string, baseRef: string | undefined, exec?: ExecFn, opts?: {
     excludeDirs?: string[];
+    scope?: LocalDiffScope;
+    omitSensitiveNewFiles?: boolean;
 }): Promise<{
     files: PrFile[];
     meta: PrMeta & {

@@ -7,13 +7,14 @@ import { runRules } from '../review/rules.js';
 import { type ErrorCode } from '../ui/errors.js';
 import { type SplashTerminal } from '../ui/splash.js';
 import { type Styler } from '../ui/style.js';
+import type { BrowserOpenFn, FetchLike, PromptFn } from '../onboarding/prompt.js';
 export interface CliDeps {
     cwd?: string;
     env?: NodeJS.ProcessEnv;
     out?: (line: string) => void;
     err?: (line: string) => void;
     /** Inject a vision client (tests stub this; default builds OpenRouterClient). */
-    createClient?: (config: Config) => VisionClient;
+    createClient?: (config: Config, apiKey?: string) => VisionClient;
     /** Inject a driver factory (tests may stub browser launch). */
     launchDriver?: (config: Config) => Promise<BrowserDriver>;
     /** Inject a subprocess runner (tests stub `a0`/`gh` detection + delegation). */
@@ -36,6 +37,16 @@ export interface CliDeps {
      * not injected, and to none when it is.
      */
     terminal?: SplashTerminal;
+    /** Interactive prompt seam for onboarding; defaults to readline. */
+    prompt?: PromptFn;
+    /** Browser launcher seam for OpenRouter PKCE; defaults to the platform opener. */
+    openBrowser?: BrowserOpenFn;
+    /** HTTP boundary seam for onboarding and preflight; defaults to global fetch. */
+    fetch?: FetchLike;
+    /** Clock seam for elapsed times and expiry guidance; defaults to Date.now. */
+    now?: () => number;
+    /** Single interactive-gate seam; defaults to stdin+stdout TTY with no CI vars. */
+    isInteractive?: boolean;
 }
 export interface Ctx {
     cwd: string;
@@ -104,6 +115,12 @@ export declare function maybeKeepAliveHold(ctx: Ctx, deps: CliDeps, target: Targ
  */
 export declare function resolveCheckoutTrust(ctx: Ctx): Promise<import("../trust.js").TrustResult>;
 /**
+ * Interactive onboarding requires a real terminal on both ends and no CI
+ * marker. `deps.isInteractive` is the single test seam; piped stdin or a CI
+ * pseudo-TTY must stay noninteractive.
+ */
+export declare function isInteractiveOnboarding(ctx: Ctx, deps: Pick<CliDeps, 'isInteractive'>): boolean;
+/**
  * Run-scoped nonce for evidence files. GITHUB_RUN_ID is not knowable when a
  * commit or a planted file is authored — that is the property that matters
  * (freshness, not secrecy: the id is public once the run exists). The sticky
@@ -114,7 +131,7 @@ export declare function runNonceFrom(env: Record<string, string | undefined>): s
 /** Env/flag blank strings normalize to undefined — action inputs default to '' and must not shadow config, and a whitespace-only value must never stand in as a marker. */
 export declare function envOr(v: string | undefined): string | undefined;
 export declare function parseOpenRouterTrace(env: Ctx['env']): Record<string, string> | undefined;
-export declare function createClient(deps: CliDeps, config: Config, ctx: Ctx): VisionClient;
+export declare function createClient(deps: CliDeps, config: Config, ctx: Ctx, overrideApiKey?: string): VisionClient;
 export declare function launchDriver(config: Config, deps: CliDeps): Promise<BrowserDriver>;
 export declare function warnUnknownProviders(config: Config, ctx: Ctx): void;
 export declare function startTarget(config: Config): Promise<TargetProcess | undefined>;

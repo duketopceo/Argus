@@ -10,6 +10,7 @@ import { type ErrorCode, toCliError, errorJson, renderError, CliError } from '..
 import { type SplashTerminal } from '../ui/splash.js'
 import { type Styler } from '../ui/style.js'
 import { OpenRouterClient } from '../vision/openrouter.js'
+import type { BrowserOpenFn, FetchLike, PromptFn } from '../onboarding/prompt.js'
 import { basename } from 'node:path'
 
 
@@ -19,7 +20,7 @@ export interface CliDeps {
   out?: (line: string) => void
   err?: (line: string) => void
   /** Inject a vision client (tests stub this; default builds OpenRouterClient). */
-  createClient?: (config: Config) => VisionClient
+  createClient?: (config: Config, apiKey?: string) => VisionClient
   /** Inject a driver factory (tests may stub browser launch). */
   launchDriver?: (config: Config) => Promise<BrowserDriver>
   /** Inject a subprocess runner (tests stub `a0`/`gh` detection + delegation). */
@@ -42,6 +43,16 @@ export interface CliDeps {
    * not injected, and to none when it is.
    */
   terminal?: SplashTerminal
+  /** Interactive prompt seam for onboarding; defaults to readline. */
+  prompt?: PromptFn
+  /** Browser launcher seam for OpenRouter PKCE; defaults to the platform opener. */
+  openBrowser?: BrowserOpenFn
+  /** HTTP boundary seam for onboarding and preflight; defaults to global fetch. */
+  fetch?: FetchLike
+  /** Clock seam for elapsed times and expiry guidance; defaults to Date.now. */
+  now?: () => number
+  /** Single interactive-gate seam; defaults to stdin+stdout TTY with no CI vars. */
+  isInteractive?: boolean
 }
 
 
@@ -166,6 +177,7 @@ const HELP_GROUPS: { title: string; commands: [signature: string[], description:
     title: 'Setup',
     commands: [
       [['init [--force | --pr]'], 'Scaffold config, a smoke test and the PR workflow.'],
+      [['doctor'], 'Read-only check of config, key, models and repository secret.'],
       [['--help'], 'Show this help.'],
     ],
   },
@@ -357,6 +369,22 @@ export function resolveCheckoutTrust(ctx: Ctx) {
 
 
 /**
+ * Interactive onboarding requires a real terminal on both ends and no CI
+ * marker. `deps.isInteractive` is the single test seam; piped stdin or a CI
+ * pseudo-TTY must stay noninteractive.
+ */
+export function isInteractiveOnboarding(
+  ctx: Ctx,
+  deps: Pick<CliDeps, 'isInteractive'>,
+): boolean {
+  if (deps.isInteractive !== undefined) return deps.isInteractive
+  if (ctx.env.CI !== undefined && ctx.env.CI !== '') return false
+  if (ctx.env.GITHUB_ACTIONS !== undefined && ctx.env.GITHUB_ACTIONS !== '') return false
+  return Boolean(process.stdin.isTTY && process.stdout.isTTY)
+}
+
+
+/**
  * Run-scoped nonce for evidence files. GITHUB_RUN_ID is not knowable when a
  * commit or a planted file is authored — that is the property that matters
  * (freshness, not secrecy: the id is public once the run exists). The sticky
@@ -389,14 +417,20 @@ export function parseOpenRouterTrace(env: Ctx['env']): Record<string, string> | 
 }
 
 
-export function createClient(deps: CliDeps, config: Config, ctx: Ctx): VisionClient {
-  if (deps.createClient) return deps.createClient(config)
+export function createClient(
+  deps: CliDeps,
+  config: Config,
+  ctx: Ctx,
+  overrideApiKey?: string,
+): VisionClient {
+  const effectiveApiKey = overrideApiKey ?? ctx.env.OPENROUTER_API_KEY
+  if (deps.createClient) return deps.createClient(config, effectiveApiKey)
   // Lazy: a cache-hit replay makes zero vision calls and needs no key. The
   // error fires clearly on the first actual model call.
   let inner: OpenRouterClient | undefined
   const getInner = (): OpenRouterClient => {
     if (inner === undefined) {
-      const apiKey = ctx.env.OPENROUTER_API_KEY
+      const apiKey = effectiveApiKey
       if (apiKey === undefined || apiKey === '') {
         throw new CliError(
           'OPENROUTER_KEY_MISSING',

@@ -172,6 +172,27 @@ describe('detectEnvironment', () => {
     const ghCall = calls.find((c) => c.cmd === 'gh')
     expect(ghCall?.opts).toBeUndefined()
   })
+
+  it('onboarding callers can scrub the gh auth probe environment', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'argus-detect-'))
+    const calls: { cmd: string; opts?: { baseEnv?: Record<string, string> } }[] = []
+    const exec: ExecFn = async (cmd, _args, _timeout, _env, opts) => {
+      calls.push({ cmd, ...(opts !== undefined ? { opts } : {}) })
+      return { code: 1, stdout: '', stderr: 'ENOENT' }
+    }
+    await detectEnvironment(
+      { PATH: '/usr/bin', HOME: '/home/x', OPENROUTER_API_KEY: 'sk-or-secret' },
+      {
+        exec,
+        home,
+        probe: async () => false,
+        ghBaseEnv: { PATH: '/usr/bin', HOME: '/home/x' },
+      },
+    )
+    const ghCall = calls.find((c) => c.cmd === 'gh')
+    expect(ghCall?.opts?.baseEnv).toEqual({ PATH: '/usr/bin', HOME: '/home/x' })
+    expect(JSON.stringify(ghCall)).not.toContain('sk-or-secret')
+  })
 })
 
 describe('defaultExec', () => {

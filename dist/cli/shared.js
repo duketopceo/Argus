@@ -91,6 +91,7 @@ const HELP_GROUPS = [
         title: 'Setup',
         commands: [
             [['init [--force | --pr]'], 'Scaffold config, a smoke test and the PR workflow.'],
+            [['doctor'], 'Read-only check of config, key, models and repository secret.'],
             [['--help'], 'Show this help.'],
         ],
     },
@@ -244,6 +245,20 @@ export function resolveCheckoutTrust(ctx) {
     });
 }
 /**
+ * Interactive onboarding requires a real terminal on both ends and no CI
+ * marker. `deps.isInteractive` is the single test seam; piped stdin or a CI
+ * pseudo-TTY must stay noninteractive.
+ */
+export function isInteractiveOnboarding(ctx, deps) {
+    if (deps.isInteractive !== undefined)
+        return deps.isInteractive;
+    if (ctx.env.CI !== undefined && ctx.env.CI !== '')
+        return false;
+    if (ctx.env.GITHUB_ACTIONS !== undefined && ctx.env.GITHUB_ACTIONS !== '')
+        return false;
+    return Boolean(process.stdin.isTTY && process.stdout.isTTY);
+}
+/**
  * Run-scoped nonce for evidence files. GITHUB_RUN_ID is not knowable when a
  * commit or a planted file is authored — that is the property that matters
  * (freshness, not secrecy: the id is public once the run exists). The sticky
@@ -271,15 +286,16 @@ export function parseOpenRouterTrace(env) {
         return undefined;
     }
 }
-export function createClient(deps, config, ctx) {
+export function createClient(deps, config, ctx, overrideApiKey) {
+    const effectiveApiKey = overrideApiKey ?? ctx.env.OPENROUTER_API_KEY;
     if (deps.createClient)
-        return deps.createClient(config);
+        return deps.createClient(config, effectiveApiKey);
     // Lazy: a cache-hit replay makes zero vision calls and needs no key. The
     // error fires clearly on the first actual model call.
     let inner;
     const getInner = () => {
         if (inner === undefined) {
-            const apiKey = ctx.env.OPENROUTER_API_KEY;
+            const apiKey = effectiveApiKey;
             if (apiKey === undefined || apiKey === '') {
                 throw new CliError('OPENROUTER_KEY_MISSING', 'OPENROUTER_API_KEY is not set; model calls bill through this key (BYOK)');
             }
