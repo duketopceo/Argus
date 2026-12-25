@@ -78,14 +78,14 @@ describe('review health classifier (KTD1)', () => {
     expect(r.description).toBe('– skipped by design · disabled')
   })
 
-  it('fails a disabled run whose head moved', () => {
+  it('fails a disabled run whose head moved on the live head', () => {
     const r = run({ disabled: true, liveHeadSha: OTHER })
     expect(r).toMatchObject({
       outcome: 'did-not-run',
       cause: 'head moved',
       state: 'failure',
       findingsAllowed: false,
-      targetSha: HEAD,
+      targetSha: OTHER,
     })
   })
 
@@ -149,14 +149,14 @@ describe('review health classifier (KTD1)', () => {
     expect(r.targetSha).toBeUndefined()
   })
 
-  it('binds a moved live head failure to the event head', () => {
+  it('binds a moved live head failure to the live head', () => {
     const r = run({ liveHeadSha: OTHER })
     expect(r).toMatchObject({
       outcome: 'did-not-run',
       cause: 'head moved',
       state: 'failure',
       findingsAllowed: false,
-      targetSha: HEAD,
+      targetSha: OTHER,
     })
     expect(r.description).toContain('◌ did not run · head moved · re-run on the new head')
   })

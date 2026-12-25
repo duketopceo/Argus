@@ -786,11 +786,20 @@ Two contexts separate availability from findings:
   key, auth rejected, quota or rate limit, model unavailable, runtime error,
   stale or missing report, head moved, no reviewable lanes, or a head shared
   by multiple PRs. `failure` is always availability, never a finding.
-  Published only for exact `pull_request` runs. A moved head and other
-  did-not-run paths bind to the event head, never the live head, so an old
-  run cannot overwrite a newer head. Status writes read existing statuses
-  first and refuse to overwrite a newer run or attempt. If two PRs share a
-  head SHA, a conflicting write publishes failure and asks for split PRs.
+  Published only for exact `pull_request` runs. A moved-head failure binds
+  to the live PR head, so the new head is red until its own run completes.
+  Other did-not-run paths bind to the event head unless the run is reporting
+  a moved head; a live-head read failure binds to the event head. Status
+  writes read existing statuses first and refuse to overwrite a newer run
+  or attempt. If two PRs share a head SHA, a conflicting write publishes
+  failure with a `conflict` identity marker that later writes preserve, so
+  neither PR can clear the failure on that SHA. The status API has no
+  conditional write, so consumers that need strict ordering across
+  concurrent workflow runs must serialize them with a GitHub Actions
+  concurrency group per PR (for example, `argus-${{ github.event.pull_request.number }}`);
+  the read-before-write guard alone reduces but cannot eliminate that race.
+  A completed review succeeds only when the CLI's checkout head binding is
+  conclusive; a mismatched or unreadable checkout records did-not-run.
 - `argus-reviewer`: the findings status. `failure` when findings are
   reported; `success` when the review is clean. `neutral` is internal only
   and is never published as a findings state. Completed reviews still
@@ -802,10 +811,12 @@ gated on it, and the action makes no inline review or findings writes, but
 the post step still runs and publishes a skipped-by-design health
 `success`. `run: false` disables only the browser-flow lane; code review
 still runs and the post step publishes statuses. Skipping the workflow or
-job through a workflow filter or job-level `if` stays fail-closed, because
-no pending status starts and nothing clears or publishes a result. Health
-applies only to `pull_request`; issue-comment mention replies publish no
-health status.
+job through a workflow filter or job-level `if` blocks only when no accepted
+health success already exists on that SHA. A skipped job cannot run the
+pending step or clear an earlier green status. If every event must invalidate
+earlier health on the same SHA, keep the status-owning job outside the skip
+condition. Health applies only to `pull_request`; issue-comment mention
+replies publish no health status.
 
 The description mirrors the comment label in compact form and stays within
 the 140-character GitHub limit:
@@ -815,10 +826,15 @@ the 140-character GitHub limit:
 - explicit skip: `– skipped by design · <reason>`
 - did not run: `◌ did not run · <cause> · <hint>`
 
-Require `argus-reviewer/health` in branch protection, not `argus-reviewer`.
-GitHub statuses are keyed by context and SHA, so an older findings status on
-the same SHA can survive a later run that leaves findings unset. Health is
-the current-run answer; a required findings status would block by design.
+Rollout depends on what the repository gates on. Availability-only
+repositories can require `argus-reviewer/health` in branch protection instead
+of `argus-reviewer`. Repositories that must continue blocking on findings
+must keep `argus-reviewer` required, because completed findings intentionally
+leave health green while findings is red. Requiring both is not a universal
+substitute: an intentional skipped-by-design run publishes health but leaves
+findings unset, so a fresh SHA may stay blocked on the missing findings
+context. GitHub statuses are keyed by context and SHA, so an older findings
+status on the same SHA can survive a later run that leaves findings unset.
 `pending` is an intentional fail-closed transient. If a run is interrupted
 before its final write, the head stays pending (not green) until a newer run
 or attempt supersedes it; completed runs replace pending on the same SHA.

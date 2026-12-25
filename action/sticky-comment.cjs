@@ -1532,13 +1532,15 @@ function parseStatusIdentity(targetUrl) {
   if (!match) return undefined
   let attempt = 1
   let pr
+  let conflict
   const query = targetUrl.includes('?') ? targetUrl.slice(targetUrl.indexOf('?') + 1) : ''
   for (const pair of query.split('&')) {
     const [key, value] = pair.split('=')
     if (key === 'attempt' && /^\d+$/.test(value ?? '')) attempt = Number(value)
     if (key === 'pr' && /^\d+$/.test(value ?? '')) pr = Number(value)
+    if (key === 'conflict' && /^\d+$/.test(value ?? '')) conflict = Number(value)
   }
-  return { runId: match[1], attempt, pr }
+  return { runId: match[1], attempt, pr, conflict }
 }
 
 function compareRunIds(a, b) {
@@ -1553,6 +1555,18 @@ function statusTargetUrl(runUrl, pullNumber, attempt) {
   if (typeof pullNumber === 'number' && Number.isFinite(pullNumber)) params.push(`pr=${pullNumber}`)
   params.push(`attempt=${attempt}`)
   return `${runUrl}${runUrl.includes('?') ? '&' : '?'}${params.join('&')}`
+}
+
+function statusTargetUrlWithConflict(targetUrl, conflictPullNumber) {
+  if (typeof targetUrl !== 'string' || typeof conflictPullNumber !== 'number') return targetUrl
+  const split = targetUrl.indexOf('?')
+  const base = split === -1 ? targetUrl : targetUrl.slice(0, split)
+  const query = split === -1 ? '' : targetUrl.slice(split + 1)
+  const params = query
+    .split('&')
+    .filter((pair) => pair !== '' && !pair.startsWith('conflict='))
+  params.push(`conflict=${conflictPullNumber}`)
+  return `${base}?${params.join('&')}`
 }
 
 function currentRunAttempt() {
@@ -1584,15 +1598,16 @@ async function writeAuthoritativeStatus(runtime, opts) {
     let newest
     for (const status of existing) {
       if (status?.context !== statusContext) continue
-      if (!newest || Date.parse(status.created_at) >= Date.parse(newest.created_at)) newest = status
+      if (!newest || Date.parse(status.created_at) > Date.parse(newest.created_at)) newest = status
     }
     if (newest !== undefined) {
       const prior = parseStatusIdentity(newest.target_url)
-      if (
-        current?.pr !== undefined &&
-        prior?.pr !== undefined &&
-        current.pr !== prior.pr
-      ) {
+      const sharedHeadConflict =
+        prior?.conflict !== undefined ||
+        (current?.pr !== undefined &&
+          prior?.pr !== undefined &&
+          current.pr !== prior.pr)
+      if (sharedHeadConflict) {
         if (statusContext === REVIEW_HEALTH_CONTEXT) {
           try {
             await repoApi.createCommitStatus({
@@ -1602,7 +1617,10 @@ async function writeAuthoritativeStatus(runtime, opts) {
               state: 'failure',
               description: REVIEW_HEALTH_CONFLICT_DESCRIPTION,
               context: REVIEW_HEALTH_CONTEXT,
-              target_url: targetUrl,
+              target_url: statusTargetUrlWithConflict(
+                targetUrl,
+                prior?.conflict ?? prior?.pr,
+              ),
             })
           } catch (e) {
             if (onError) await onError(what, e)

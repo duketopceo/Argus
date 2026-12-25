@@ -302,14 +302,14 @@ function classifyReviewHealth(input) {
   if (input.disabled) {
     if (!hasPrHeads) return didNotRun("runtime error", target);
     if (input.liveHeadSha !== input.eventHeadSha) {
-      return didNotRun("head moved", input.eventHeadSha);
+      return didNotRun("head moved", input.liveHeadSha);
     }
     return skippedByDesign("disabled", input.liveHeadSha);
   }
   if (!input.hasKey) return didNotRun("missing key", target);
   if (!hasPrHeads) return didNotRun("runtime error", target);
   if (input.liveHeadSha !== input.eventHeadSha) {
-    return didNotRun("head moved", input.eventHeadSha);
+    return didNotRun("head moved", input.liveHeadSha);
   }
   if (!input.reportPresent || !input.reportFresh) {
     return didNotRun("stale or missing report", input.liveHeadSha);

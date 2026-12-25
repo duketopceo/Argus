@@ -44,7 +44,7 @@ class StubClient implements VisionClient {
 const PASS = JSON.stringify({ summary: 'ok', verdict: 'pass', findings: [] })
 
 /** Minimal git repo so readCheckoutSha / the secrets lane's base probe run. */
-async function materializeRepo(dir: string, reportDir: string): Promise<void> {
+async function materializeRepo(dir: string, reportDir: string): Promise<string> {
   const git = (args: string[]) =>
     execFileSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args])
   execFileSync('git', ['-C', dir, 'init', '-b', 'main'])
@@ -55,6 +55,7 @@ async function materializeRepo(dir: string, reportDir: string): Promise<void> {
   )
   git(['add', '-A'])
   git(['commit', '-m', 'head'])
+  return execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 }
 
 const response = (body: unknown) =>
@@ -75,10 +76,12 @@ interface FetchRoutes {
   /** Files the compare call returns on incremental verification. */
   compareFiles?: { filename: string; patch: string }[]
   compareCommits?: number
+  /** PR head returned by /pulls/1; defaults to HEAD fixture SHA. */
+  headSha?: string
   /** Whether the candidate SHA carries the argus-reviewer commit status. */
   reviewedStatus?: boolean
   /** Files the pulls/files fallback returns. */
-  prFiles?: { filename: string; patch: string }[]
+  prFiles?: { filename: string; patch?: string }[]
 }
 
 /**
@@ -129,7 +132,7 @@ function stubGitHub(routes: FetchRoutes) {
     }
     if (url.includes('/pulls/1')) {
       return response({
-        head: { sha: HEAD, repo: { fork: false } },
+        head: { sha: routes.headSha ?? HEAD, repo: { fork: false } },
         base: { sha: 'f'.repeat(40), ref: 'main' },
         author_association: 'MEMBER',
         labels: [],
@@ -175,8 +178,9 @@ describe('code-review — incremental baseline', () => {
   it('honors a verified baseline: covers only base..head, names the range', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'argus-inc-'))
     const reportDir = join(cwd, 'report')
-    await materializeRepo(cwd, reportDir)
+    const checkout = await materializeRepo(cwd, reportDir)
     const seen = stubGitHub({
+      headSha: checkout,
       stickyBody: STICKY(PREV),
       reviewedStatus: true,
       compareStatus: 'ahead',
@@ -187,11 +191,11 @@ describe('code-review — incremental baseline', () => {
     expect(code).toBe(0)
     // The incremental diff came from compare — the pulls/files endpoint never ran.
     expect(seen.some((u) => u.includes('/pulls/1/files'))).toBe(false)
-    expect(seen.some((u) => u.includes(`/compare/${PREV}...${HEAD}`))).toBe(true)
+    expect(seen.some((u) => u.includes(`/compare/${PREV}...${checkout}`))).toBe(true)
     const report = JSON.parse(await readFile(join(reportDir, 'code-review.json'), 'utf8'))
     expect(report.incremental).toEqual({ since: PREV, commits: 2 })
-    expect(report.diffRange).toEqual({ base: 'last-reviewed', baseSha: PREV, headSha: HEAD })
-    expect(report.reviewedHeadSha).toBe(HEAD)
+    expect(report.diffRange).toEqual({ base: 'last-reviewed', baseSha: PREV, headSha: checkout })
+    expect(report.reviewedHeadSha).toBe(checkout)
     expect(client.calls.length).toBeGreaterThan(0)
     const prompt = JSON.stringify(client.calls.map((c) => c.messages))
     expect(prompt).toContain('src/new.ts')
@@ -212,6 +216,27 @@ describe('code-review — incremental baseline', () => {
     // The baseline survives the informational run — the next push diffs from it.
     expect(report.reviewedHeadSha).toBe(HEAD)
     expect(report.incremental).toEqual({ since: HEAD, commits: 0 })
+    expect(report.diffRange).toEqual({ base: 'last-reviewed', baseSha: HEAD, headSha: HEAD })
+    expect(client.calls).toHaveLength(0)
+  })
+
+  it('did-not-run when every retained file lacks a patch after exclusions', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'argus-inc-'))
+    const reportDir = join(cwd, 'report')
+    await materializeRepo(cwd, reportDir)
+    stubGitHub({
+      prFiles: [
+        { filename: 'dist/bundle.js', patch: '@@ -1 +1 @@\n-old\n+new' },
+        { filename: 'src.ts' },
+      ],
+    })
+    const client = new StubClient([])
+    const code = await runReview(cwd, reportDir, client)
+    expect(code).toBe(0)
+    const report = JSON.parse(await readFile(join(reportDir, 'code-review.json'), 'utf8'))
+    expect(report.outcome).toMatchObject({ outcome: 'did-not-run', cause: 'runtime error' })
+    expect(report.summary).toContain('without patch text')
+    expect(report.reviewedHeadSha).toBeUndefined()
     expect(client.calls).toHaveLength(0)
   })
 
@@ -280,14 +305,14 @@ describe('code-review — incremental baseline', () => {
   it('no marker on the sticky: full diff, no rejection record', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'argus-inc-'))
     const reportDir = join(cwd, 'report')
-    await materializeRepo(cwd, reportDir)
-    stubGitHub({ stickyBody: '<!-- argus-reviewer -->\n### Argus: passed\n' })
+    const checkout = await materializeRepo(cwd, reportDir)
+    stubGitHub({ headSha: checkout, stickyBody: '<!-- argus-reviewer -->\n### Argus: passed\n' })
     const client = new StubClient([{ content: PASS }])
     const code = await runReview(cwd, reportDir, client)
     expect(code).toBe(0)
     const report = JSON.parse(await readFile(join(reportDir, 'code-review.json'), 'utf8'))
     expect(report.incremental).toBeUndefined()
-    expect(report.reviewedHeadSha).toBe(HEAD)
+    expect(report.reviewedHeadSha).toBe(checkout)
   })
 
   it.each([

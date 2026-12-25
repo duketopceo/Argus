@@ -1547,7 +1547,7 @@ describe('action review poster (U3)', () => {
       assertBounded(statuses)
     })
 
-    it('AE4 moved live head: health fails on the event head for completed and skipped runs', async () => {
+    it('AE4 moved live head: health fails on the live head for completed and skipped runs', async () => {
       for (const report of [
         codeReview({ outcome: { outcome: 'clean' }, ...headFields }),
         codeReview({
@@ -1567,7 +1567,7 @@ describe('action review poster (U3)', () => {
         expect(statuses).toHaveLength(1)
         expect(statuses[0].params.context).toBe('argus-reviewer/health')
         expect(statuses[0].params.state).toBe('failure')
-        expect(statuses[0].params.sha).toBe(HEAD)
+        expect(statuses[0].params.sha).toBe(live)
         expect(statuses[0].params.description).toBe(
           '◌ did not run · head moved · re-run on the new head',
         )
@@ -1795,8 +1795,58 @@ describe('action review poster (U3)', () => {
         '◌ did not run · head shared by multiple PRs · split the pull requests',
       )
       expect(statuses[0].params.target_url).toBe(
-        'https://github.com/o/r/actions/runs/1?pr=7&attempt=1',
+        'https://github.com/o/r/actions/runs/1?pr=7&attempt=1&conflict=8',
       )
+    })
+
+    it('preserves a shared-head conflict marker on later writes', async () => {
+      await writeReport(codeReview({ outcome: { outcome: 'clean' }, ...headFields }))
+      const { runtime, calls } = makeRuntime(PR)
+      runtime.github.rest.repos.listCommitStatusesForRef = async () => ({
+        data: [
+          {
+            context: 'argus-reviewer/health',
+            state: 'failure',
+            target_url:
+              'https://github.com/o/r/actions/runs/99?pr=8&attempt=1&conflict=8',
+            created_at: '2026-12-25T00:00:00Z',
+          },
+        ],
+      })
+      await run(runtime)
+      const statuses = statusCalls(calls)
+      const health = statuses.find((s) => s.params.context === 'argus-reviewer/health')!
+      expect(health.params.state).toBe('failure')
+      expect(health.params.target_url).toContain('conflict=8')
+    })
+
+    it('keeps the first listed status when timestamps tie', async () => {
+      await writeReport(codeReview({ outcome: { outcome: 'clean' }, ...headFields }))
+      const { runtime, calls } = makeRuntime(PR)
+      runtime.github.rest.repos.listCommitStatusesForRef = async () => ({
+        data: [
+          {
+            context: 'argus-reviewer/health',
+            state: 'success',
+            target_url: 'https://github.com/o/r/actions/runs/99?pr=7&attempt=1',
+            created_at: '2026-12-25T00:00:00Z',
+          },
+          {
+            context: 'argus-reviewer/health',
+            state: 'success',
+            target_url: 'https://github.com/o/r/actions/runs/1?pr=7&attempt=1',
+            created_at: '2026-12-25T00:00:00Z',
+          },
+          {
+            context: 'argus-reviewer',
+            state: 'success',
+            target_url: 'https://github.com/o/r/actions/runs/99?pr=7&attempt=1',
+            created_at: '2026-12-25T00:00:00Z',
+          },
+        ],
+      })
+      await run(runtime)
+      expect(statusCalls(calls)).toHaveLength(0)
     })
 
     it('marks health pending at run start with a PR and attempt identity', async () => {

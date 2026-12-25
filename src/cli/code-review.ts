@@ -373,7 +373,12 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
         { outcome: 'skipped-by-design', reason: 'empty diff' },
         {
           reviewedHeadSha: headShaEarly,
-          incremental: { since: baseline.since as string, commits: 0 },
+          diffRange: {
+            base: 'last-reviewed',
+            baseSha: baseline.since ?? headShaEarly,
+            headSha: headShaEarly,
+          },
+          incremental: { since: baseline.since ?? headShaEarly, commits: 0 },
         },
       )
     }
@@ -464,6 +469,13 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       outcome: 'did-not-run',
       cause: 'no reviewable lanes',
     })
+  }
+  if (fixture === undefined && localReview === undefined && !hasUsablePatch(files)) {
+    return await skip(
+      `${files.length} retained changed file(s) were returned without patch text`,
+      { outcome: 'did-not-run', cause: 'runtime error' },
+      incremental !== undefined ? { incremental } : undefined,
+    )
   }
 
   const contexts = buildReviewContext(
@@ -1368,8 +1380,9 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     // machine-readable payload so a later `issue_comment` run can persist
     // them without a head checkout. Keyed to the reviewed head sha.
     const persistPayload = encodeProbePayload(probes, headBinding?.intendedSha)
+    const headBindingConclusive = isHeadBindingConclusive(headBinding)
     const report: CodeReviewReport = {
-      ok: !hasBlocker && !ledger.budgetExceeded && isHeadBindingConclusive(headBinding),
+      ok: !hasBlocker && !ledger.budgetExceeded && headBindingConclusive,
       skipped: false,
       summary,
       verdict,
@@ -1414,16 +1427,18 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       tokens: totalTokens,
       model: lastModel,
       outcome:
-        ledger.budgetExceeded || invalidResponses > 0
+        ledger.budgetExceeded || invalidResponses > 0 || !headBindingConclusive
           ? { outcome: 'did-not-run', cause: 'runtime error' }
           : { outcome: verdict === 'needs_changes' ? 'findings' : 'clean' },
       budgetExceeded: ledger.budgetExceeded,
       headBinding,
       // U4 — the baseline marker advances only on a completed, uncapped
-      // review; skipped and budget-exceeded runs leave it where it was.
+      // review whose checkout binding is conclusive; skipped, inconclusive,
+      // and budget-exceeded runs leave it where it was.
       ...(fixture === undefined &&
       !ledger.budgetExceeded &&
       invalidResponses === 0 &&
+      headBindingConclusive &&
       headBinding?.intendedSha !== undefined
         ? { reviewedHeadSha: headBinding.intendedSha }
         : {}),
