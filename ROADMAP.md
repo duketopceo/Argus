@@ -1,6 +1,6 @@
 # Argus Roadmap
 
-**Current as of 2026-12-25.** Main is at `5c782b4` after #237. This file is
+**Current as of 2026-12-25.** Main is at `79b992d` after #237 and #239. This file is
 the single orientation view; detailed units stay in the linked plans, and the
 older overlay table is historical, not live.
 
@@ -28,7 +28,7 @@ Argus is at the next stable milestone when all four are true:
 | Fail-closed review health (Idea 1) | #236 `feat/fail-closed-review-health` | Approved, merge conflict (`DIRTY`) | Rebased; tests pass; four outcomes; `argus-reviewer/health` is separate; explicit no-op only; workflow/job skip stays fail-closed; head move goes red |
 | Declarative base-branch policy (Idea 2) | #238 `feat/base-branch-declarative-policy` | All normal checks green, `REVIEW_REQUIRED` | Human review accepted; base-commit policy load, protocol hash, and trust boundary verified |
 | First-receipt onboarding (Idea 3) | #241 `feat/onboarding-first-receipt` | `CHANGES_REQUESTED` (CodeRabbit), Cursor requests human review | Valid review findings resolved; high-risk human review; full flow and receipt acceptance criteria pass |
-| Init eye splash finish | #239 `feat/init-splash-finish` | Approved, `CLEAN` | Merged after final green check |
+| Init eye splash finish | #239 `feat/init-splash-finish` | Merged (`79b992d`) | Done |
 | Alert glance eye | #237 `feat/alert-glance-eye` | Merged (`5c782b4`) | Done |
 
 The old pinned `argus-reviewer` check on these PRs runs v0.5.0. Its
