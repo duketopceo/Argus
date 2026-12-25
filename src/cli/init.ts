@@ -28,7 +28,7 @@ Options:
             (uses your git and gh; never reads or sends your OpenRouter key)
   --repo <owner/name>   With --pr: confirm the target (must match origin)
   --branch <name>       With --pr: branch to use (default argus/onboarding)
-  --no-splash   Skip the opening animation (also ARGUS_NO_SPLASH=1)
+  --no-splash   Skip the closing animation (also ARGUS_NO_SPLASH=1)
   -h, --help
 
 --pr refuses to overwrite existing files and, if the branch or an open PR
@@ -111,25 +111,9 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
 
   // Detect first so the generated config can auto-enable what is present
   // (e.g. an Agent Zero instance → heal: 'a0').
-  const detecting = detectEnvironment(ctx.env, {
+  const env = await detectEnvironment(ctx.env, {
     ...(deps.exec !== undefined ? { exec: deps.exec } : {}),
   })
-  // The splash plays before any file is written, so Ctrl+C leaves no trace.
-  const terminal = deps.terminal ?? (deps.out === undefined ? process : undefined)
-  const colours = terminal === undefined ? 0 : splashColours(ctx.env, terminal)
-  if (
-    terminal !== undefined &&
-    !values['no-splash'] &&
-    !ctx.json &&
-    ctx.style.enabled &&
-    keepAliveInteractive(ctx) &&
-    colours > 0 &&
-    (deps.terminal !== undefined || (await inForeground()))
-  ) {
-    const outcome = await playSplash({ terminal, colours, checks: detecting.then(passedShare) })
-    if (outcome === 'interrupted') return 130
-  }
-  const env = await detecting
 
   const configNames = [
     'argus-reviewer.config.ts',
@@ -138,7 +122,8 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
     'vision-e2e.config.json',
   ]
   const hasConfig = configNames.some((n) => existsSync(join(ctx.cwd, n)))
-  const files = renderScaffold({ a0Host: env.a0.host, includeConfig: !hasConfig || values.force })
+  const includeConfig = !hasConfig || values.force
+  const files = renderScaffold({ a0Host: env.a0.host, includeConfig })
 
   // DESIGN.md 7.8: a three-step checklist (files, environment, next
   // command) around the unchanged "What runs and what it costs" block.
@@ -209,6 +194,23 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
   ctx.out(style.dim('    OPENROUTER_API_KEY to the repo secrets to enable the PR workflow.'))
   if (env.a0.version !== undefined || env.a0.host !== undefined) {
     ctx.out(style.dim('    verify --a0 and heal: a0 are opt-in; suggestions are in the config.'))
+  }
+
+  // A short finish once everything is written and printed. Leaving it shows the checklist again.
+  const terminal = deps.terminal ?? (deps.out === undefined ? process : undefined)
+  const colours = terminal === undefined ? 0 : splashColours(ctx.env, terminal)
+  if (
+    terminal !== undefined &&
+    includeConfig &&
+    !values['no-splash'] &&
+    !ctx.json &&
+    style.enabled &&
+    keepAliveInteractive(ctx) &&
+    colours > 0 &&
+    (deps.terminal !== undefined || (await inForeground()))
+  ) {
+    const outcome = await playSplash({ terminal, colours, share: passedShare(env) })
+    if (outcome === 'interrupted') return 130
   }
   return 0
 }
