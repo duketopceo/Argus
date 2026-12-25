@@ -104,12 +104,25 @@ describe('local CLI review client', () => {
     })
   })
 
-  it('rejects invalid JSON output and shell syntax in commands', async () => {
+  it('returns plain text when no schema is requested and rejects invalid schema JSON', async () => {
+    const prose = clientFor(await makeScript('process.stdout.write("  plain answer\\n")'))
+    const result = await prose.complete({ model: 'x', messages: MESSAGES })
+    expect(result.content).toBe('plain answer')
+
     const invalid = clientFor(await makeScript('process.stdout.write("not json")'))
-    await expect(invalid.complete({ model: 'x', messages: MESSAGES })).rejects.toMatchObject({
+    await expect(
+      invalid.complete({
+        model: 'x',
+        messages: MESSAGES,
+        schema: { name: 'review', schema: { type: 'object' } },
+      }),
+    ).rejects.toMatchObject({
       code: 'COMMAND_FAILED',
       message: expect.stringContaining('invalid JSON'),
     })
+  })
+
+  it('rejects shell syntax in commands', () => {
     expect(() => parseCliReviewCommand('claude -p; rm -rf /')).toThrow(/shell operators/)
     expect(() => parseCliReviewCommand('claude -p | cat')).toThrow(/shell operators/)
     expect(() => parseCliReviewCommand('claude -p $(whoami)')).toThrow(/shell operators/)

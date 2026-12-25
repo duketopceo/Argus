@@ -145,7 +145,7 @@ export class CliReviewClient {
         const cwd = await mkdtemp(join(tmpdir(), 'argus-cli-review-'));
         try {
             const stdout = await this.run(executable, args, prompt, cwd);
-            const content = cleanCliJson(stdout);
+            const content = opts.schema === undefined ? stdout.trim() : cleanCliJson(stdout);
             return {
                 id: `cli-${Date.now()}`,
                 content,
