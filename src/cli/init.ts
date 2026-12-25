@@ -1,8 +1,9 @@
 import { DEFAULT_BUDGET_USD, resolveConfig } from '../config.js'
-import { defaultExec, detectEnvironment } from '../detect.js'
+import { defaultExec, detectEnvironment, type EnvironmentReport } from '../detect.js'
 import { DEFAULT_BRANCH as DEFAULT_PR_BRANCH, validateRepo, validateBranch, initPr } from '../onboarding/pr.js'
 import { renderScaffold, scaffoldChecklist } from '../onboarding/scaffold.js'
-import { type Ctx, type CliDeps, usageError, reportError } from './shared.js'
+import { inForeground, playSplash, splashColours } from '../ui/splash.js'
+import { type Ctx, type CliDeps, keepAliveInteractive, usageError, reportError } from './shared.js'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -27,6 +28,7 @@ Options:
             (uses your git and gh; never reads or sends your OpenRouter key)
   --repo <owner/name>   With --pr: confirm the target (must match origin)
   --branch <name>       With --pr: branch to use (default argus/onboarding)
+  --no-splash   Skip the opening animation (also ARGUS_NO_SPLASH=1)
   -h, --help
 
 --pr refuses to overwrite existing files and, if the branch or an open PR
@@ -73,6 +75,17 @@ async function cmdInitPr(
 }
 
 
+/** The share of the environment checks that passed: a quarter each. */
+function passedShare(env: EnvironmentReport): number {
+  const checks = [
+    env.openrouterKey,
+    env.playwrightBrowsers.length > 0,
+    env.ghAuth === true,
+    env.a0.version !== undefined || env.a0.host !== undefined,
+  ]
+  return checks.filter(Boolean).length / checks.length
+}
+
 /** `argus-reviewer init` — scaffold config, a smoke test, and the workflow. */
 export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<number> {
   const { values } = parseArgs({
@@ -82,6 +95,7 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
       pr: { type: 'boolean', default: false },
       repo: { type: 'string' },
       branch: { type: 'string' },
+      'no-splash': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   })
@@ -97,9 +111,25 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
 
   // Detect first so the generated config can auto-enable what is present
   // (e.g. an Agent Zero instance → heal: 'a0').
-  const env = await detectEnvironment(ctx.env, {
+  const detecting = detectEnvironment(ctx.env, {
     ...(deps.exec !== undefined ? { exec: deps.exec } : {}),
   })
+  // The splash plays before any file is written, so Ctrl+C leaves no trace.
+  const terminal = deps.terminal ?? (deps.out === undefined ? process : undefined)
+  const colours = terminal === undefined ? 0 : splashColours(ctx.env, terminal)
+  if (
+    terminal !== undefined &&
+    !values['no-splash'] &&
+    !ctx.json &&
+    ctx.style.enabled &&
+    keepAliveInteractive(ctx) &&
+    colours > 0 &&
+    (deps.terminal !== undefined || (await inForeground()))
+  ) {
+    const outcome = await playSplash({ terminal, colours, checks: detecting.then(passedShare) })
+    if (outcome === 'interrupted') return 130
+  }
+  const env = await detecting
 
   const configNames = [
     'argus-reviewer.config.ts',

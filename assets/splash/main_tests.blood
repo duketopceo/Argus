@@ -1,0 +1,189 @@
+namespace eyeball
+
+test "noise repeats and stays in range" {
+    for i in 0..500 {
+        let n = noise(i, 7, 3)
+        assert n >= 0.0 && n < 1.0
+        assert n == noise(i, 7, 3)
+    }
+}
+
+test "eye is open between blinks and shut mid-blink" {
+    assert blink(1.0) == 1.0
+    assert blink(5.01) < 0.01
+}
+
+test "gaze spring settles on its target" {
+    let s = Spring {}
+    for _ in 0..120 { s = s.toward(0.8, 0.0333) }
+    assert std.f64.abs(s.at - 0.8) < 0.001
+}
+
+test "gaze spring stays stable after a slow frame" {
+    let s = Spring {}
+    for _ in 0..200 {
+        s = s.toward(1.0, 0.05)
+        assert std.f64.abs(s.at) < 1.5
+    }
+}
+
+test "every size and mood fills its grid with printable ASCII" {
+    let sizes: Vec<(u64, u64)> = [(1, 1), (20, 8), (80, 24), (200, 60)]
+    for size in sizes {
+        for i in 0..5 {
+            let k = i.to_f64() / 4.0
+            let mood = Mood { x: k * 2.0 - 1.0, y: 1.0 - k * 2.0, open: k, smile: k, light_x: 1.0 - k, light_y: k * 2.0 - 1.0, beam: 1.0, awake: k * 104.0 }
+            let grid = render(k * 9.0, mood, size.0, size.1)
+            assert grid.len() == size.0 * size.1
+            for c in grid { assert c.ch >= ' ' && c.ch <= '~' }
+        }
+    }
+}
+
+test "beam lights its target side and leaves the other dark" {
+    let mood = Mood { light_x: 1.5, light_y: IRIS_Y, beam: 1.0 }
+    assert beam_at(1.2, IRIS_Y, mood) > 0.4
+    assert beam_at(-1.2, IRIS_Y, mood) < 0.01
+    assert beam_at(0.0, 1.2, mood) < 0.01
+}
+
+test "a blink shuts the beam off" {
+    let mood = Mood { light_x: 1.5, open: 0.0, beam: 1.0 }
+    assert beam_at(1.2, 0.0, mood) == 0.0
+}
+
+test "a roomy window has exactly one hundred small eyes" {
+    assert perches(113, 62).len() == 100
+    assert perches(200, 60).len() == 100
+    assert perches(1, 1).len() == 0
+}
+
+test "mono frames are grey" {
+    let mood = Mood { light_x: 1.5, beam: 1.0, awake: 50.0 }
+    for c in render(3.0, mood, 80, 24) {
+        let g = grey(c)
+        assert g.ir == g.ig && g.ig == g.ib && g.pr == g.pg && g.pg == g.pb
+    }
+}
+
+test "a click ring spreads outward and then ends" {
+    let young = Wave { age: 0.3 }
+    let old = Wave { age: 1.2 }
+    assert wave_at(0.61, 0.0, young) > 0.5
+    assert wave_at(1.50, 0.0, young) < 0.05
+    assert wave_at(1.50, 0.0, old) > wave_at(1.50, 0.0, young)
+    assert wave_at(1.50, 0.0, Wave { age: WAVE_LIFE }) == 0.0
+}
+
+test "touching the eye bends it and a dry eye stays still" {
+    let wet = Mood { wave_a: Wave { age: 0.3, wet: true } }
+    let bend = refract(0.1, 0.0, wet, 0.0)
+    assert std.f64.abs(bend.0) > 0.005
+    let dry = refract(0.1, 0.0, Mood {}, 2.0)
+    assert dry.0 == 0.0 && dry.1 == 0.0 && dry.2 == 0.0
+    assert waves_at(0.6, 0.0, wet) == 0.0
+}
+
+test "only the open eye counts as a touch" {
+    assert on_eye(0.0, 0.0, Mood {})
+    assert !on_eye(0.0, -0.9, Mood {})
+    assert !on_eye(1.4, 0.0, Mood {})
+    assert !on_eye(0.0, 0.0, Mood { open: 0.0 })
+}
+
+test "a tear fits every size at every age" {
+    let sizes: Vec<(u64, u64)> = [(1, 1), (20, 8), (113, 62)]
+    for size in sizes {
+        for i in 0..8 {
+            let mood = Mood { water: 1.0, tear: i.to_f64() * 0.5, tear_x: 0.55 }
+            assert render(1.0, mood, size.0, size.1).len() == size.0 * size.1
+        }
+    }
+}
+
+test "a click on the sky lights a ring and one on the eye makes it water" {
+    let sky = mood_at(1.0, 0.0, 0.0, 0.0, 1.5, -0.8, 0.3)
+    assert sky.water == 0.0 && !sky.wave_a.wet && sky.smile > 0.9
+    let eye = mood_at(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.3)
+    assert eye.water > 0.9 && eye.wave_a.wet && eye.open < 0.9
+    let none = mood_at(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100.0)
+    assert none.water == 0.0 && none.open == 1.0
+}
+
+test "a share of the eyes wakes that share of however many fit" {
+    assert awake_for(0.0, 46) == 0.0
+    assert awake_for(0.5, 46) == 23.0
+    assert awake_for(0.75, 100) == 75.0
+    assert awake_for(1.0, 46) == 50.0
+}
+
+test "a click on the shut lid belongs to the sky, however old it is" {
+    assert !mood_at(5.01, 0.0, 0.0, 0.0, 0.0, -0.1, 0.0).wave_a.wet
+    assert !mood_at(5.51, 0.0, 0.0, 0.0, 0.0, -0.1, 0.5).wave_a.wet
+    assert mood_at(4.0, 0.0, 0.0, 0.0, 0.0, -0.1, 0.0).wave_a.wet
+}
+
+test "iris fibres join up where the circle closes" {
+    for i in 0..20 {
+        let turn = 0.001 * i.to_f64()
+        assert std.f64.abs(fibre(-turn, 72, 21) - fibre(1.0 - turn, 72, 21)) < 0.000001
+    }
+}
+
+priv fn blank_screen(size: u64) -> Vec<Cell> { Vec.filled(size, Cell { ch: 0, ir: 0, ig: 0, ib: 0, pr: 0, pg: 0, pb: 0 }) }
+
+test "only changed cells are sent, and small colour steps never add up" {
+    let c = Cell { ch: 'a', ir: 200, ig: 200, ib: 200, pr: 8, pg: 8, pb: 8 }
+    let screen = blank_screen(2)
+    let sent: Vec<u64> = []
+    let papers: [u8; 5] = [8, 8, 12, 16, 16]
+    for p in papers {
+        let grid: Vec<Cell> = [c, Cell { pr: p, ..c }]
+        let out = std.bytes.Bytes.new()
+        paint_changes(mut out, grid, mut screen.items.slice_mut(0, 2), 2, .Full)
+        sent.push(out.len())
+    }
+    assert sent[0] > 0 && sent[1] == 0 && sent[2] == 0 && sent[3] > 0 && sent[4] == 0
+}
+
+test "the 256-colour table keeps greys grey and strong colours strong" {
+    assert table_index(Rgb { r: 0.0, g: 0.0, b: 0.0 }) == 16
+    assert table_index(Rgb { r: 255.0, g: 255.0, b: 255.0 }) == 231
+    assert table_index(Rgb { r: 128.0, g: 128.0, b: 128.0 }) == 244
+    assert table_index(Rgb { r: 255.0, g: 0.0, b: 0.0 }) == 196
+    for i in 0..256u64 {
+        let x = i.to_f64()
+        assert table_index(Rgb { r: x, g: 255.0 - x, b: 40.0 }) >= 16
+    }
+}
+
+test "the light follows the mouse and eyes wake no further than their share" {
+    let s = Stage { cols: 80, rows: 24, light_y: -1.0 }
+    for i in 1..200u64 {
+        s = s.advance(i.to_f64() / 30.0, (0.8, 0.2), 0.5)
+        assert s.awake <= 0.5
+    }
+    assert std.f64.abs(s.light_x - 0.8) < 0.01 && std.f64.abs(s.light_y - 0.2) < 0.01
+    assert s.awake == 0.5
+}
+
+test "motion catches up after skipped frames" {
+    let smooth = Stage { light_y: -1.0 }
+    let slow = Stage { light_y: -1.0 }
+    for i in 1..31u64 { smooth = smooth.advance(i.to_f64() / 30.0, (0.8, 0.2), 1.0) }
+    for i in 1..4u64 { slow = slow.advance(i.to_f64() / 3.0, (0.8, 0.2), 1.0) }
+    assert std.f64.abs(smooth.awake - slow.awake) < 0.001
+    assert std.f64.abs(smooth.light_x - slow.light_x) < 0.01
+}
+
+test "a frame clears once for each size, and refuses what it cannot draw" {
+    let out: Vec<u8> = Vec.filled(200000, 0)
+    let screen = blank_screen(4000)
+    let stage = Stage {}
+    let big = frame(mut out.items.slice_mut(0, 200000), mut screen.items.slice_mut(0, 4000), mut stage, 80, 24, 256, 1.0, 0.5, 0, 0, 100.0, 0, 0, 100.0)
+    let next = frame(mut out.items.slice_mut(0, 200000), mut screen.items.slice_mut(0, 4000), mut stage, 80, 24, 256, 1.03, 0.5, 0, 0, 100.0, 0, 0, 100.0)
+    let sized = frame(mut out.items.slice_mut(0, 200000), mut screen.items.slice_mut(0, 4000), mut stage, 90, 24, 256, 1.06, 0.5, 0, 0, 100.0, 0, 0, 100.0)
+    assert big > 4000 && next > 0 && next < big / 2 && sized > big / 2
+    assert frame(mut out.items.slice_mut(0, 200000), mut screen.items.slice_mut(0, 4000), mut stage, 200, 60, 256, 1.1, 0.5, 0, 0, 100.0, 0, 0, 100.0) == 0
+    assert frame(mut out.items.slice_mut(0, 100), mut screen.items.slice_mut(0, 4000), mut stage, 80, 24, 256, 1.1, 0.5, 0, 0, 100.0, 0, 0, 100.0) == 0
+}
