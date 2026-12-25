@@ -718,7 +718,23 @@ function diagnosticsFold(manifest, report, codeReview) {
   const protocol = protocolDiagnostic(manifest?.lanes?.review?.protocol ?? codeReview?.protocol)
   if (protocol) items.push(protocol)
   if (codeReview && !codeReview.skipped) {
+    if (codeReview.reviewProvider) {
+      items.push(
+        `Review provider: ${cell(codeReview.reviewProvider)}` +
+          (codeReview.costUnknown === true ? ' (billed cost unknown)' : ''),
+      )
+    }
+    if (Array.isArray(codeReview.degradations)) {
+      for (const degradation of codeReview.degradations) {
+        if (typeof degradation === 'string' && degradation !== '') {
+          items.push(`Provider limits: ${cell(degradation)}`)
+        }
+      }
+    }
     const sc = codeReview.scope
+    if (sc && typeof sc.changeClass === 'string' && sc.changeClass !== 'full') {
+      items.push(`Light review: ${cell(sc.changeClass)}-only diff (light prompt)`)
+    }
     if (sc && sc.excludedFiles > 0) {
       const sample = Array.isArray(sc.excludedSample) ? sc.excludedSample.slice(0, 5).map((p) => code(p)).join(', ') : ''
       items.push(
@@ -1567,10 +1583,13 @@ function compareRunIds(a, b) {
   return left > right ? 1 : -1
 }
 
-function statusTargetUrl(runUrl, pullNumber, attempt) {
+function statusTargetUrl(runUrl, pullNumber, attempt, protocol) {
   const params = []
   if (typeof pullNumber === 'number' && Number.isFinite(pullNumber)) params.push(`pr=${pullNumber}`)
   params.push(`attempt=${attempt}`)
+  if (typeof protocol === 'string' && /^[0-9a-f]{64}$/i.test(protocol)) {
+    params.push(`protocol=${protocol.toLowerCase()}`)
+  }
   return `${runUrl}${runUrl.includes('?') ? '&' : '?'}${params.join('&')}`
 }
 
@@ -1701,7 +1720,8 @@ async function main() {
   const pr = context.payload && context.payload.pull_request
   const owner = context.repo.owner
   const repo = context.repo.repo
-  const hasKey = !!process.env.OPENROUTER_API_KEY
+  const reviewProvider = (process.env.ARGUS_REVIEW_PROVIDER || '').trim().toLowerCase()
+  const hasKey = !!process.env.OPENROUTER_API_KEY || reviewProvider === 'cli'
   const workDir = process.env.VISION_E2E_WORKING_DIR || ''
   const reportDir = path.resolve(
     process.env.GITHUB_WORKSPACE,
@@ -1842,9 +1862,9 @@ async function main() {
 
   const runId = (process.env.GITHUB_RUN_ID ?? '').trim()
   const attempt = currentRunAttempt()
-  const writeStatus = async ({ sha, state, description, context: statusContext, what }) => {
+  const writeStatus = async ({ sha, state, description, context: statusContext, what, protocol }) => {
     if (typeof sha !== 'string' || sha === '') return
-    const targetUrl = statusTargetUrl(runUrl, pullNumber, attempt)
+    const targetUrl = statusTargetUrl(runUrl, pullNumber, attempt, protocol)
     const identity = runId === '' ? undefined : { runId, attempt, pr: pullNumber }
     await writeAuthoritativeStatus(
       { github, core },
@@ -1912,6 +1932,8 @@ async function main() {
         }),
         context: REVIEW_FINDINGS_CONTEXT,
         what: 'set the commit status',
+        protocol:
+          codeReview?.protocol?.sha256 ?? manifest?.lanes?.review?.protocol?.sha256,
       })
     }
   }

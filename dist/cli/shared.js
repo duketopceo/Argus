@@ -5,6 +5,7 @@ import { fetchPrMeta } from '../evidence/ci.js';
 import { resolveTrust } from '../trust.js';
 import { toCliError, errorJson, renderError, CliError } from '../ui/errors.js';
 import { OpenRouterClient } from '../vision/openrouter.js';
+import { CliReviewClient } from '../vision/cli.js';
 import { basename } from 'node:path';
 /** Flags accepted before or after any command; stripped before dispatch. */
 export const GLOBAL_FLAGS = new Set(['--json', '--no-color', '--debug']);
@@ -298,6 +299,15 @@ export function createClient(deps, config, ctx, overrideApiKey) {
     const effectiveApiKey = overrideApiKey ?? ctx.env.OPENROUTER_API_KEY;
     if (deps.createClient)
         return deps.createClient(config, effectiveApiKey);
+    if (config.reviewProvider === 'cli') {
+        return new CliReviewClient({
+            preset: config.cliReview.preset,
+            command: config.cliReview.command,
+            timeoutMs: config.cliReview.timeoutMs,
+            maxOutputBytes: config.cliReview.maxOutputBytes,
+            env: ctx.env,
+        });
+    }
     // Lazy: a cache-hit replay makes zero vision calls and needs no key. The
     // error fires clearly on the first actual model call.
     let inner;

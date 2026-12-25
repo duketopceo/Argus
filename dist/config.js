@@ -113,6 +113,8 @@ const defaults = {
     heal: 'local',
     flow: { healWriteback: 'off' },
     sandbox: { ...DEFAULT_SANDBOX },
+    reviewProvider: 'openrouter',
+    cliReview: { preset: 'claude-code', command: undefined, timeoutMs: 300_000, maxOutputBytes: 1_000_000 },
     explore: { ...DEFAULT_EXPLORE },
     app: { ...DEFAULT_APP },
     review: {
@@ -136,6 +138,7 @@ const defaults = {
         batchModel: undefined,
         requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         generateTests: { enabled: false, maxSpecs: 3, budgetUsd: undefined },
+        lightRouting: true,
         repoTools: false,
     },
 };
@@ -189,6 +192,35 @@ export function resolveBlockSeverities(config) {
     return config.severity ?? ['bug'];
 }
 /**
+ * Effective review provider: operator env wins over checkout config.
+ * Invalid env values are ignored (and never silently enable CLI mode).
+ */
+export function resolveReviewProvider(env, config) {
+    const raw = env.ARGUS_REVIEW_PROVIDER?.trim().toLowerCase();
+    if (raw === 'cli')
+        return 'cli';
+    if (raw === 'openrouter')
+        return 'openrouter';
+    return config.reviewProvider;
+}
+/** Apply operator env overrides for the local CLI provider. */
+export function applyCliReviewEnv(env, config) {
+    const preset = env.ARGUS_CLI_REVIEW_PRESET?.trim().toLowerCase();
+    if (preset === 'claude-code' || preset === 'codex' || preset === 'custom') {
+        config.cliReview.preset = preset;
+    }
+    const command = env.ARGUS_CLI_REVIEW_COMMAND?.trim();
+    if (command !== undefined && command !== '')
+        config.cliReview.command = command;
+    const timeoutRaw = env.ARGUS_CLI_REVIEW_TIMEOUT_MS?.trim();
+    if (timeoutRaw !== undefined && /^\d+$/.test(timeoutRaw)) {
+        const timeoutMs = Number(timeoutRaw);
+        if (Number.isInteger(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= 3_600_000) {
+            config.cliReview.timeoutMs = timeoutMs;
+        }
+    }
+}
+/**
  * Inline-comment cap: `ARGUS_MAX_COMMENTS` (the action's `max-comments`
  * input) wins when it parses as a non-negative integer — it's set by the
  * workflow author, so an untrusted PR config can't reach it (`review`
@@ -215,6 +247,15 @@ export function resolveNitsInline(env, config) {
     if (raw === '0' || raw === 'false')
         return false;
     return config.review.nitsInline;
+}
+/** Whether docs/deps light routing is enabled (env wins when valid). */
+export function resolveLightRouting(env, config) {
+    const raw = env.ARGUS_REVIEW_LIGHT_ROUTING?.trim().toLowerCase();
+    if (raw === '1' || raw === 'true')
+        return true;
+    if (raw === '0' || raw === 'false')
+        return false;
+    return config.review.lightRouting;
 }
 /**
  * Validate `review.instructions` entries. Throws naming the entry:
@@ -297,6 +338,18 @@ export function resolveConfig(input = {}) {
         typeof app.budgetUsd === 'number' && Number.isFinite(app.budgetUsd) && app.budgetUsd > 0
             ? app.budgetUsd
             : undefined;
+    const reviewProvider = input.reviewProvider === 'cli' ? 'cli' : 'openrouter';
+    const rawCliReview = typeof input.cliReview === 'object' && input.cliReview !== null ? input.cliReview : {};
+    const cliReview = {
+        preset: rawCliReview.preset === 'codex' || rawCliReview.preset === 'custom'
+            ? rawCliReview.preset
+            : 'claude-code',
+        command: typeof rawCliReview.command === 'string' && rawCliReview.command.trim() !== ''
+            ? rawCliReview.command.trim()
+            : undefined,
+        timeoutMs: posInt(rawCliReview.timeoutMs, defaults.cliReview.timeoutMs),
+        maxOutputBytes: posInt(rawCliReview.maxOutputBytes, defaults.cliReview.maxOutputBytes),
+    };
     const rawReview = typeof input.review === 'object' && input.review !== null ? input.review : {};
     const review = { ...defaults.review, ...rawReview };
     // Thresholds must be probabilities — anything else (NaN, >1,
@@ -324,6 +377,7 @@ export function resolveConfig(input = {}) {
     // else (mis-typed values included) keeps the default-true posture.
     review.requestChanges = review.requestChanges !== false;
     review.nitsInline = review.nitsInline === true;
+    review.lightRouting = review.lightRouting !== false;
     review.repoTools = review.repoTools === true;
     // Unknown profile names are rejected at config load — a typo silently
     // disabling a lens is worse than dropping it. Non-array input means the
@@ -369,6 +423,8 @@ export function resolveConfig(input = {}) {
         ...defaults,
         ...input,
         provider,
+        reviewProvider,
+        cliReview,
         sandbox,
         explore,
         app,

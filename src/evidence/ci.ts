@@ -283,6 +283,22 @@ export async function fetchCompare(
 /** The commit-status context the action posts on every reviewed head. */
 const REVIEW_STATUS_CONTEXT = 'argus-reviewer'
 
+/** Repository visibility for the local-CLI trust gate. Undefined fails closed. */
+export async function fetchRepoVisibility(
+  repo: string,
+  token: string,
+  ctx: Ctx,
+): Promise<'private' | 'public' | undefined> {
+  const data = (await ghGet(`${apiBase(ctx)}/repos/${repo}`, token, ctx)) as
+    | { private?: unknown; visibility?: unknown }
+    | undefined
+  if (data === undefined || data === null) return undefined
+  if (data.private === true || data.visibility === 'internal') return 'private'
+  if (data.private === false || data.visibility === 'public') return 'public'
+  return undefined
+}
+
+
 /**
  * Whether an Argus commit status exists on `sha` — the API-verifiable half
  * of the incremental baseline check. A stored SHA in a sticky comment is attacker-
@@ -290,18 +306,42 @@ const REVIEW_STATUS_CONTEXT = 'argus-reviewer'
  * for that commit (writing a status needs `statuses: write`; a same-repo
  * author who can forge it can already push unreviewed commits).
  */
+function statusProtocol(targetUrl: unknown): string | undefined {
+  if (typeof targetUrl !== 'string') return undefined
+  const query = targetUrl.includes('?') ? targetUrl.slice(targetUrl.indexOf('?') + 1) : ''
+  for (const pair of query.split('&')) {
+    const [key, value] = pair.split('=')
+    if (key === 'protocol' && value !== undefined && /^[0-9a-f]{64}$/i.test(value)) {
+      return value.toLowerCase()
+    }
+  }
+  return undefined
+}
+
 export async function fetchReviewedStatus(
   repo: string,
   sha: string,
   token: string,
   ctx: Ctx,
+  expectedProtocol?: string,
 ): Promise<boolean | undefined> {
   const data = (await ghGet(`${apiBase(ctx)}/repos/${repo}/commits/${sha}/status`, token, ctx)) as
-    | { statuses?: { context?: string }[] | null }
+    | {
+        statuses?: { context?: string; target_url?: string; created_at?: string }[] | null
+      }
     | undefined
   if (data === undefined) return undefined
   if (!Array.isArray(data.statuses)) return false
-  return data.statuses.some((s) => s?.context === REVIEW_STATUS_CONTEXT)
+  const matching = data.statuses.filter((s) => s?.context === REVIEW_STATUS_CONTEXT)
+  if (matching.length === 0) return false
+  const newest = matching.reduce((latest, current) => {
+    const latestAt = Date.parse(latest.created_at ?? '')
+    const currentAt = Date.parse(current.created_at ?? '')
+    if (Number.isNaN(latestAt) || Number.isNaN(currentAt)) return current
+    return currentAt >= latestAt ? current : latest
+  })
+  if (expectedProtocol === undefined) return true
+  return statusProtocol(newest.target_url) === expectedProtocol.toLowerCase()
 }
 
 /**

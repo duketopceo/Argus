@@ -269,6 +269,22 @@ describe('action input contract', () => {
     // The trust decision itself is unchanged: a same-repository PR passes silently.
     const same = await runStep({ EVENT_NAME: 'pull_request', HEAD_FORK: 'false' })
     expect(same).toEqual({ code: 0, text: '' })
+
+    const cliFork = await runStep({
+      EVENT_NAME: 'pull_request',
+      HEAD_FORK: 'true',
+      REVIEW_PROVIDER: 'cli',
+    })
+    expect(cliFork.code).toBe(1)
+    expect(cliFork.text).toContain('local CLI review executes a local command')
+
+    const cliTarget = await runStep({
+      EVENT_NAME: 'pull_request_target',
+      HEAD_FORK: 'false',
+      REVIEW_PROVIDER: 'cli',
+    })
+    expect(cliTarget.code).toBe(1)
+    expect(cliTarget.text).toContain('local CLI review does not run on pull_request_target')
   })
 
   it('uses safe action wiring: pinned bootstrap, no dynamic source evaluation, opt-in runtime install', async () => {
@@ -815,6 +831,7 @@ describe('action review poster (U3)', () => {
     'ARGUS_REPORT_DIR',
     'ARGUS_RUN_DISABLED',
     'ARGUS_ENABLED',
+    'ARGUS_REVIEW_PROVIDER',
   ]
 
   let workspace: string
@@ -832,6 +849,7 @@ describe('action review poster (U3)', () => {
     delete process.env.VISION_E2E_WORKING_DIR
     delete process.env.ARGUS_REPORT_DIR
     delete process.env.ARGUS_ENABLED
+    delete process.env.ARGUS_REVIEW_PROVIDER
   })
 
   afterEach(() => {
@@ -1332,6 +1350,19 @@ describe('action review poster (U3)', () => {
       expect(statuses[0].params.description).toBe(
         '◌ did not run · missing key · set OPENROUTER_API_KEY',
       )
+    })
+
+    it('a CLI review without an OpenRouter key reads evidence instead of missing-key', async () => {
+      delete process.env.OPENROUTER_API_KEY
+      process.env.ARGUS_REVIEW_PROVIDER = 'cli'
+      const { runtime, calls } = makeRuntime({ context: { eventName: 'pull_request' } })
+      await run(runtime)
+      const statuses = calls.filter((x) => x.method === 'createCommitStatus')
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0].params.context).toBe('argus-reviewer/health')
+      expect(statuses[0].params.state).toBe('failure')
+      expect(statuses[0].params.description).not.toContain('missing key')
+      expect(statuses[0].params.description).toContain('stale or missing report')
     })
 
     it('a long status stays within 140 characters and ends cleanly', () => {

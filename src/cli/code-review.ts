@@ -1,8 +1,8 @@
-import { parseInstructions, checkRequestTimeoutMs, parseBudgetSetting, applyBudgetSetting, UNCAPPED_WARNING, resolveBlockSeverities, resolveBatchModel, resolveMaxComments, resolveNitsInline } from '../config.js'
+import { parseInstructions, checkRequestTimeoutMs, parseBudgetSetting, applyBudgetSetting, UNCAPPED_WARNING, resolveBlockSeverities, resolveBatchModel, resolveMaxComments, resolveNitsInline, resolveReviewProvider, applyCliReviewEnv, resolveLightRouting } from '../config.js'
 import { effectiveCodeModel } from '../review-model.js'
 import { setLiveDir, debug } from '../debug.js'
 import { defaultExec } from '../detect.js'
-import { type PrMeta, fetchPrMeta, fetchCheckRuns } from '../evidence/ci.js'
+import { type PrMeta, fetchPrMeta, fetchCheckRuns, fetchRepoVisibility } from '../evidence/ci.js'
 import { linkFindings } from '../evidence/link.js'
 import { writeAtomicJson } from '../fsutil.js'
 import { buildReviewContext } from '../index/context.js'
@@ -17,6 +17,7 @@ import { classifyHeadBinding, readCheckoutSha, isHeadBindingConclusive } from '.
 import { causeFromErrorCode, REVIEW_CAUSE_COPY, type ReviewOutcomeRecord } from '../report/health.js'
 import { type FindingAdjudicationAudit, adjudicateFindings } from '../review/adjudicate.js'
 import { planChunks } from '../review/chunks.js'
+import { classifyReviewChangeClass, type ReviewChangeClass } from '../review/change-class.js'
 import { isReviewProfile, selectLangPacks } from '../review/packs.js'
 import { reflectFindings, type FindingReflectionAudit } from '../review/reflect.js'
 import { type RuleFinding, rulesLaneScans, runRules } from '../review/rules.js'
@@ -82,6 +83,32 @@ export async function cmdCodeReview(
   const trace = parseOpenRouterTrace(ctx.env)
   const trustResult = await resolveCheckoutTrust(ctx)
   const config = await loadCliConfig(ctx, trustResult.trust)
+  config.reviewProvider = resolveReviewProvider(ctx.env, config)
+  applyCliReviewEnv(ctx.env, config)
+  const lightRouting = resolveLightRouting(ctx.env, config)
+  const cliDegradations =
+    config.reviewProvider === 'cli'
+      ? [
+          'local CLI review: batch API, repo tools, confidence-model adjudication, sandbox probes, and generated tests are disabled; billed cost is unknown',
+        ]
+      : []
+  if (
+    config.reviewProvider === 'cli' &&
+    (ctx.env.ARGUS_SANDBOX === '1' ||
+      values['generate-tests'] === true ||
+      config.review.generateTests.enabled)
+  ) {
+    ctx.err('code-review: --generate-tests and ARGUS_SANDBOX are unavailable with the local CLI provider')
+  }
+  if (config.reviewProvider === 'cli') {
+    config.review.mode = 'realtime'
+    config.review.triage = 'off'
+    config.review.reflection = false
+    config.review.repoTools = false
+    config.review.generateTests.enabled = false
+    config.sandbox.enabled = false
+    config.decisionModel = undefined
+  }
   // Stage lines stream to <cacheDir>/live.ndjson — unconditional (liveLog
   // never throws), so `npm run watch` can follow a running review. Route
   // debug() writes to the same dir now that the configured one is known.
@@ -284,6 +311,8 @@ export async function cmdCodeReview(
         internalLocalDetail !== undefined ? { localDetail: internalLocalDetail } : {},
       ),
       ...(protocolStamp !== undefined ? { protocol: protocolStamp } : {}),
+      reviewProvider: config.reviewProvider,
+      ...(config.reviewProvider === 'cli' ? { costUnknown: true, degradations: cliDegradations } : {}),
       ...(extra?.diffRange !== undefined
         ? { diffRange: extra.diffRange }
         : localReview !== undefined && !('error' in localReview)
@@ -399,6 +428,28 @@ export async function cmdCodeReview(
   // the pulls/files diff for `compare(lastReviewed..head)`; every failure
   // fails closed to the full PR diff with a named reason in the report.
   const prMetaEarly = await prMetaPromise
+  if (config.reviewProvider === 'cli') {
+    const eventName = ctx.env.GITHUB_EVENT_NAME
+    if (
+      eventName === 'pull_request_target' ||
+      trustResult.trust !== 'trusted' ||
+      prMetaEarly?.isFork === true
+    ) {
+      return await skip(
+        'local CLI review is limited to trusted, same-repository, private runs',
+        { outcome: 'did-not-run', cause: 'runtime error' },
+      )
+    }
+    if (fixture === undefined && localReview === undefined) {
+      const visibility = await fetchRepoVisibility(repoName, ghToken, ctx)
+      if (visibility !== 'private') {
+        return await skip(
+          'local CLI review requires a private repository',
+          { outcome: 'did-not-run', cause: 'runtime error' },
+        )
+      }
+    }
+  }
   // The review protocol reads REVIEW.md from the resolved base commit only.
   // Invalid base policy fails closed before any model call; an unavailable
   // base degrades to non-base policy and records that provenance honestly.
@@ -433,7 +484,14 @@ export async function cmdCodeReview(
     const fullRequested = values.full === true || ctx.env.ARGUS_REVIEW_FULL === '1'
     const baseline =
       !fullRequested && headShaEarly !== undefined
-        ? await resolveIncrementalBaseline(repoName, prNum, headShaEarly, ghToken, ctx)
+        ? await resolveIncrementalBaseline(
+            repoName,
+            prNum,
+            headShaEarly,
+            ghToken,
+            ctx,
+            protocolStamp?.sha256,
+          )
         : undefined
     if (baseline?.kind === 'equal' && headShaEarly !== undefined) {
       return await skip(
@@ -526,9 +584,20 @@ export async function cmdCodeReview(
           ? `${allFiles.length} changed file(s) since ${incremental.since.slice(0, 8)}`
           : `fetched ${allFiles.length} changed file(s)`,
   )
+  // Light routing classifies before exclusions: a docs-only or dependency-only
+  // PR keeps its files (including lockfiles) and gets the matching prompt block.
+  const changeClass: ReviewChangeClass = lightRouting
+    ? classifyReviewChangeClass(allFiles)
+    : 'full'
+  if (changeClass !== 'full') {
+    stage(`light review: ${changeClass}-only change`)
+  }
   // Generated/fixture/vendored paths never reach the review model; the
   // count and a sample land in the report's scope record (never silent).
-  const { kept: files, excluded } = partitionByExclude(allFiles, config.review.exclude)
+  const { kept: files, excluded } =
+    changeClass === 'full'
+      ? partitionByExclude(allFiles, config.review.exclude)
+      : { kept: allFiles, excluded: [] as PrFile[] }
   if (excluded.length > 0) {
     stage(`excluded ${excluded.length} file(s) by review.exclude`)
   }
@@ -635,6 +704,7 @@ export async function cmdCodeReview(
 
     const apiKey = internal.apiKey ?? ctx.env.OPENROUTER_API_KEY
     const decisionClient =
+      config.reviewProvider !== 'cli' &&
       config.decisionModel !== undefined && apiKey !== undefined && apiKey !== ''
         ? new DecisionClient({
             apiKey,
@@ -750,6 +820,7 @@ export async function cmdCodeReview(
             rulesForFiles(activeProtocol.instructions, plan[i]?.files ?? []),
             langsForChunk(i),
             activeProtocol.rubric,
+            changeClass,
           ),
           schema: CODE_REVIEW_SCHEMA,
           provider: config.provider,
@@ -853,6 +924,7 @@ export async function cmdCodeReview(
             rulesForFiles(activeProtocol.instructions, plan[i]?.files ?? []),
             langsForChunk(i),
             activeProtocol.rubric,
+            changeClass,
           ),
           schema: CODE_REVIEW_SCHEMA,
           kind: 'code',
@@ -881,6 +953,7 @@ export async function cmdCodeReview(
             rulesForFiles(activeProtocol.instructions, plan[i]?.files ?? []),
             langsForChunk(i),
             activeProtocol.rubric,
+            changeClass,
           ),
           schema: CODE_REVIEW_SCHEMA,
           kind: 'code',
@@ -997,6 +1070,7 @@ export async function cmdCodeReview(
       chunksTotal: chunks.length,
       chunksReviewed,
       unreviewedFiles: unreviewed,
+      changeClass,
     }
 
     // Deterministic validation: anchors outside the reviewed diff are
@@ -1290,7 +1364,9 @@ export async function cmdCodeReview(
     let probeLaneSkipped: string | undefined
     const sandbox = {
       ...config.sandbox,
-      enabled: config.sandbox.enabled || ctx.env.ARGUS_SANDBOX === '1',
+      enabled:
+        config.reviewProvider !== 'cli' &&
+        (config.sandbox.enabled || ctx.env.ARGUS_SANDBOX === '1'),
     }
     // pull_request_target runs with the base repo's write token and ambient
     // secrets — the docs call the lane unsupported there; enforce it in
@@ -1362,7 +1438,9 @@ export async function cmdCodeReview(
     // additive — failures degrade to draft records and never touch the
     // verdict.
     let generated: GenerateLaneResult | undefined
-    const wantGenerate = values['generate-tests'] === true || config.review.generateTests.enabled
+    const wantGenerate =
+      config.reviewProvider !== 'cli' &&
+      (values['generate-tests'] === true || config.review.generateTests.enabled)
     if (wantGenerate) {
       try {
         stage('generate lane running')
@@ -1509,6 +1587,8 @@ export async function cmdCodeReview(
       budgetExceeded: ledger.budgetExceeded,
       headBinding,
       ...(protocolStamp !== undefined ? { protocol: protocolStamp } : {}),
+      reviewProvider: config.reviewProvider,
+      ...(config.reviewProvider === 'cli' ? { costUnknown: true, degradations: cliDegradations } : {}),
       // The baseline marker advances only on a completed, uncapped
       // review whose checkout binding is conclusive; skipped, inconclusive,
       // and budget-exceeded runs leave it where it was.

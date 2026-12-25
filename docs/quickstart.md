@@ -576,6 +576,20 @@ cd Argus/runner
 GitHub-hosted runners work without this step. Never attach a self-hosted runner
 to a public repository: a pull request from a stranger could run code on it.
 
+### Use a local coding CLI for review
+
+On a trusted self-hosted runner attached to a private repository, set
+`review-provider: cli` to review with an installed `claude` or `codex` CLI (or a
+custom command) instead of OpenRouter. Fork PRs, `pull_request_target`, and
+public repositories are refused before any CLI spawn. The CLI sees only the
+prepared prompt, runs in an empty temporary directory with a sanitized
+environment, and fails closed without OpenRouter fallback. Batch, repo tools,
+confidence-model lanes, sandbox probes, and generated tests are disabled.
+
+Docs-only and dependency-only PRs use the light review prompt by default;
+set `review-light-routing: 'false'` to disable it. Full setup, presets, limits,
+and the incremental baseline protocol check: [`docs/self-hosted-cli.md`](self-hosted-cli.md).
+
 ### GitHub Enterprise Server
 
 On a GHE-hosted repo the runner already exports `GITHUB_SERVER_URL` and
