@@ -147,7 +147,7 @@ export async function initPr(opts: InitPrOptions): Promise<InitPrResult> {
   const localHas =
     (await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).code === 0
   if (!remoteHas && !localHas) {
-    await commitInWorktree({ ...opts, files, base, git })
+    await commitInWorktree({ ...opts, exec, files, base, git })
   } else if (!remoteHas) {
     const pushed = await git(['push', '-u', 'origin', branch], NET_MS)
     if (pushed.code !== 0) throw fail(`git push failed: ${firstLine(pushed.stderr)}`)
@@ -235,9 +235,9 @@ async function commitInWorktree(
     git: (a: string[], ms?: number) => ReturnType<ExecFn>
   },
 ): Promise<void> {
-  const { git, files, base, branch } = o
+  const { exec, git, files, base, branch } = o
   const dir = await mkdtemp(join(tmpdir(), 'argus-initpr-wt-'))
-  const wt = (args: string[], ms = SHORT_MS) => o.exec('git', ['-C', dir, ...args], ms)
+  const wt = (args: string[], ms = SHORT_MS) => exec('git', ['-C', dir, ...args], ms)
   try {
     const added = await git(['worktree', 'add', '--no-track', '-b', branch, dir, `origin/${base}`])
     if (added.code !== 0) {

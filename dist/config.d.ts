@@ -491,6 +491,8 @@ export interface LoadConfigOpts {
     trust: Trust;
     /** Human-readable note on security-relevant load decisions (e.g. ctx.err). */
     note?: (line: string) => void;
+    /** Load TypeScript config without writing any file inside the checkout (doctor). */
+    readOnly?: boolean;
 }
 export declare function loadConfig(cwd: string, opts: LoadConfigOpts): Promise<Config>;
 /**

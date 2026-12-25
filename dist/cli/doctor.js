@@ -1,7 +1,7 @@
 import { defaultExec, detectEnvironment } from '../detect.js';
 import { resolveOrigin } from '../onboarding/origin.js';
-import { runPreflight } from '../onboarding/preflight.js';
-import { buildGhSecretEnv, listRepositorySecrets, SECRET_NAME } from '../onboarding/secrets.js';
+import { formatLimitSummary, runPreflight } from '../onboarding/preflight.js';
+import { buildGhSecretEnv, inspectSecretPrerequisites, listRepositorySecrets, SECRET_NAME, } from '../onboarding/secrets.js';
 import { scrubbedExec } from '../onboarding/subprocess.js';
 import { loadCliConfig, reportError, resolveCheckoutTrust, } from './shared.js';
 const SECRET_STALE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -29,13 +29,8 @@ function printPreflight(out, tally, checks) {
     }
 }
 function formatKeySummary(summary) {
-    const parts = [];
-    parts.push(summary.limitUsd !== undefined ? `limit $${summary.limitUsd.toFixed(2)}` : 'no finite limit reported');
-    parts.push(summary.remainingUsd !== undefined
-        ? `remaining $${summary.remainingUsd.toFixed(2)}`
-        : 'remaining spend not reported');
-    parts.push(summary.expiresAt !== undefined ? `expires ${summary.expiresAt}` : 'no expiry reported');
-    return parts.join(', ');
+    const expiry = summary.expiresAt !== undefined ? `expires ${summary.expiresAt}` : 'no expiry reported';
+    return `${formatLimitSummary(summary)}, ${expiry}`;
 }
 export async function cmdDoctor(args, ctx, deps) {
     if (args.includes('-h') || args.includes('--help')) {
@@ -48,7 +43,7 @@ export async function cmdDoctor(args, ctx, deps) {
     const trustResult = await resolveCheckoutTrust(ctx);
     let config;
     try {
-        config = await loadCliConfig(ctx, trustResult.trust);
+        config = await loadCliConfig(ctx, trustResult.trust, { readOnly: true });
     }
     catch (e) {
         reportError(ctx, e, 'doctor', 'CONFIG_INVALID');
@@ -60,7 +55,14 @@ export async function cmdDoctor(args, ctx, deps) {
     else {
         report(ctx.out, tally, 'PASS', 'Config', 'loaded trusted config');
     }
-    const environment = await detectEnvironment(ctx.env, { exec, ghBaseEnv: buildGhSecretEnv(ctx.env) });
+    const origin = await resolveOrigin(ctx.cwd, exec);
+    const environment = await detectEnvironment(ctx.env, {
+        exec,
+        ghBaseEnv: buildGhSecretEnv(ctx.env, origin?.ghEnv),
+    });
+    const ghAuth = origin !== undefined
+        ? (await inspectSecretPrerequisites({ cwd: ctx.cwd, env: ctx.env, exec, origin })).ghAuth
+        : environment.ghAuth;
     const gitProbe = await exec('git', ['-C', ctx.cwd, 'rev-parse', '--is-inside-work-tree'], 30_000);
     const insideRepo = gitProbe.code === 0 && gitProbe.stdout.trim() === 'true';
     if (insideRepo) {
@@ -69,17 +71,16 @@ export async function cmdDoctor(args, ctx, deps) {
     else {
         report(ctx.out, tally, 'WARN', 'Repository', 'not inside a git repository', 'run doctor from a repository checkout for secret and origin checks');
     }
-    const origin = await resolveOrigin(ctx.cwd, exec);
     if (origin !== undefined) {
         report(ctx.out, tally, 'PASS', 'Origin', `${origin.host} ${origin.repo}`);
     }
     else if (insideRepo) {
         report(ctx.out, tally, 'WARN', 'Origin', 'no GitHub origin remote found', 'git remote add origin https://<host>/<owner>/<name>.git');
     }
-    if (environment.ghAuth === true) {
+    if (ghAuth === true) {
         report(ctx.out, tally, 'PASS', 'gh auth', 'authenticated');
     }
-    else if (environment.ghAuth === false) {
+    else if (ghAuth === false) {
         report(ctx.out, tally, 'WARN', 'gh auth', 'gh is installed but not authenticated', 'run gh auth login');
     }
     else {
@@ -93,7 +94,7 @@ export async function cmdDoctor(args, ctx, deps) {
     else {
         report(ctx.out, tally, 'WARN', 'Key presence', 'OPENROUTER_API_KEY is not set', 'set OPENROUTER_API_KEY in your shell or run argus-reviewer init');
     }
-    if (origin !== undefined && environment.ghAuth === true) {
+    if (origin !== undefined && ghAuth === true) {
         const listed = await listRepositorySecrets({ env: ctx.env, exec, origin });
         if (!listed.ok) {
             report(ctx.out, tally, 'WARN', 'Repository secret', 'could not read repository secrets with gh secret list', 'check gh permissions and retry');
@@ -131,7 +132,13 @@ export async function cmdDoctor(args, ctx, deps) {
             ...(deps.fetch !== undefined ? { fetch: deps.fetch } : {}),
             now: () => now,
         });
-        report(ctx.out, tally, 'PASS', 'Key summary', formatKeySummary(preflight.key));
+        const keyValidity = preflight.checks.find((c) => c.id === 'key-validity');
+        if (keyValidity?.status === 'pass') {
+            report(ctx.out, tally, 'PASS', 'Key summary', formatKeySummary(preflight.key));
+        }
+        else {
+            report(ctx.out, tally, 'WARN', 'Key summary', 'unavailable because key metadata was not read', 'fix key validity and rerun doctor');
+        }
         printPreflight(ctx.out, tally, preflight.checks);
     }
     else {

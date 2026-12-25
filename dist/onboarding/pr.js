@@ -91,7 +91,7 @@ export async function initPr(opts) {
     const remoteHas = (await git(['ls-remote', '--exit-code', '--heads', 'origin', branch], NET_MS)).code === 0;
     const localHas = (await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).code === 0;
     if (!remoteHas && !localHas) {
-        await commitInWorktree({ ...opts, files, base, git });
+        await commitInWorktree({ ...opts, exec, files, base, git });
     }
     else if (!remoteHas) {
         const pushed = await git(['push', '-u', 'origin', branch], NET_MS);
@@ -161,9 +161,9 @@ async function defaultBranch(git, gh, repo) {
     throw fail(`could not determine the default branch of ${repo}`, 'git remote set-head origin --auto');
 }
 async function commitInWorktree(o) {
-    const { git, files, base, branch } = o;
+    const { exec, git, files, base, branch } = o;
     const dir = await mkdtemp(join(tmpdir(), 'argus-initpr-wt-'));
-    const wt = (args, ms = SHORT_MS) => o.exec('git', ['-C', dir, ...args], ms);
+    const wt = (args, ms = SHORT_MS) => exec('git', ['-C', dir, ...args], ms);
     try {
         const added = await git(['worktree', 'add', '--no-track', '-b', branch, dir, `origin/${base}`]);
         if (added.code !== 0) {

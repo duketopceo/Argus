@@ -11,27 +11,48 @@ export type BrowserOpenFn = (url: string) => Promise<boolean>
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
-export async function defaultPrompt(
+export async function promptOnStreams(
+  input: NodeJS.ReadableStream,
+  output: NodeJS.WritableStream,
   question: string,
   opts?: { signal?: AbortSignal },
 ): Promise<string> {
   if (opts?.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-  const rl = createInterface({ input: stdin, output: stdout })
-  const onAbort = () => {
-    rl.close()
-    rejectAbort(new DOMException('Aborted', 'AbortError'))
-  }
+  const rl = createInterface({ input, output })
+  let settled = false
   let rejectAbort: (error: DOMException) => void = () => undefined
+  let rejectClosed: (error: Error) => void = () => undefined
   const aborted = new Promise<never>((_, reject) => {
     rejectAbort = reject
   })
+  const closed = new Promise<never>((_, reject) => {
+    rejectClosed = reject
+  })
+  const onAbort = () => {
+    rejectAbort(new DOMException('Aborted', 'AbortError'))
+    rl.close()
+  }
+  const onClose = () => {
+    setImmediate(() => {
+      if (!settled) rejectClosed(new Error('input closed before an answer was given'))
+    })
+  }
+  rl.once('close', onClose)
   opts?.signal?.addEventListener('abort', onAbort, { once: true })
   try {
-    return await Promise.race([rl.question(question), aborted])
+    return await Promise.race([rl.question(question), aborted, closed])
   } finally {
+    settled = true
     opts?.signal?.removeEventListener('abort', onAbort)
     rl.close()
   }
+}
+
+export async function defaultPrompt(
+  question: string,
+  opts?: { signal?: AbortSignal },
+): Promise<string> {
+  return await promptOnStreams(stdin, stdout, question, opts)
 }
 
 export async function confirmPrompt(

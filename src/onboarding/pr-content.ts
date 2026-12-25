@@ -30,8 +30,10 @@ export function validateBranch(branch: string): string | undefined {
 }
 
 export interface PrOnboardingInfo {
-  /** True only after the interactive flow confirmed and wrote the repository secret. */
+  /** True when the repository secret is configured, whether written now or already present. */
   secretConfigured: boolean
+  /** True only when this interactive run wrote OPENROUTER_API_KEY. */
+  secretWritten?: boolean
   keySource?: 'shell' | 'minted'
   /** Non-secret ISO expiry reported by preflight, when present. */
   expiresAt?: string
@@ -56,7 +58,11 @@ export function renderPrBody(input: PrBodyInput): string {
   const secretSection = onboarding?.secretConfigured
     ? `### Repository secret
 
-- [x] \`OPENROUTER_API_KEY\` repository secret configured by the interactive \`argus-reviewer init --pr\` flow.
+- [x] \`OPENROUTER_API_KEY\` repository secret ${
+      onboarding.secretWritten
+        ? 'configured by the interactive `argus-reviewer init --pr` flow.'
+        : 'already configured; the interactive `argus-reviewer init --pr` flow left it unchanged.'
+    }
 ${reviewLine}
 - [ ] Local shell runs still need their own \`OPENROUTER_API_KEY\` from https://openrouter.ai/settings/keys.`
     : `### Before merging: add the secret
@@ -66,9 +72,10 @@ ${reviewLine}
 ${reviewLine}`
   const rotationKey = onboarding?.keySource === 'minted' ? 'minted key' : 'key'
   const rotation =
-    onboarding !== undefined && (onboarding.keySource === 'minted' || onboarding.expiresAt !== undefined)
+    onboarding?.secretWritten === true &&
+    (onboarding.keySource === 'minted' || onboarding.expiresAt !== undefined)
       ? `
-- [ ] Rotate the ${rotationKey}${onboarding.expiresAt !== undefined ? ` before ${onboarding.expiresAt}` : ''} by minting a new key in OpenRouter and replacing the repository secret${onboarding.secretConfigured ? ' and local shell key' : ''}.`
+- [ ] Rotate the ${rotationKey}${onboarding.expiresAt !== undefined ? ` before ${onboarding.expiresAt}` : ''} by minting a new key in OpenRouter and replacing the repository secret and local shell key.`
       : ''
   return `## Add Argus reviewer
 

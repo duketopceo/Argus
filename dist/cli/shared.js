@@ -30,9 +30,13 @@ export function usageError(ctx, context, message, fix) {
     reportError(ctx, new CliError('USAGE', message, fix !== undefined ? { fix } : {}), context, 'USAGE');
 }
 /** loadConfig, with any failure classified as CONFIG_INVALID (R14). */
-export async function loadCliConfig(ctx, trust) {
+export async function loadCliConfig(ctx, trust, opts) {
     try {
-        return await loadConfig(ctx.cwd, { trust, note: ctx.err });
+        return await loadConfig(ctx.cwd, {
+            trust,
+            note: ctx.err,
+            ...(opts?.readOnly === true ? { readOnly: true } : {}),
+        });
     }
     catch (e) {
         throw new CliError('CONFIG_INVALID', e.message, { cause: e });

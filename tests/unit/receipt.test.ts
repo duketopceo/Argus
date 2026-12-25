@@ -1,12 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 
 import { loadConfig, resolveConfig } from '../../src/config.js'
 import { defaultExec, type ExecFn } from '../../src/detect.js'
-import { runReceipt, selectReceiptTarget } from '../../src/onboarding/receipt.js'
+import { hasReviewCoverage, runReceipt, selectReceiptTarget } from '../../src/onboarding/receipt.js'
 import { appendSpend } from '../../src/spend.js'
 import type { VisionClient } from '../../src/engine/loop.js'
 import type { CallCost, CallKind } from '../../src/vision/cost.js'
@@ -14,10 +15,21 @@ import type { JsonSchema, Message } from '../../src/vision/openrouter.js'
 import type { ProviderRules } from '../../src/config.js'
 
 const SENTINEL = 'sk-or-receipt-sentinel-never-print-or-write'
-const MIN_ENV = {
-  PATH: process.env.PATH ?? '',
-  HOME: process.env.HOME ?? '',
-  ARGUS_SPEND_JOURNAL_DIR: join(tmpdir(), 'argus-test-receipt-journal'),
+let journalDir = ''
+beforeEach(async () => {
+  journalDir = await mkdtemp(join(tmpdir(), 'argus-test-receipt-journal-'))
+})
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  await rm(journalDir, { recursive: true, force: true })
+})
+function minEnv(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    PATH: process.env.PATH ?? '',
+    HOME: process.env.HOME ?? '',
+    ARGUS_SPEND_JOURNAL_DIR: journalDir,
+    ...extra,
+  }
 }
 const CONFIG_JSON = JSON.stringify({ decisionModel: '' })
 
@@ -180,10 +192,6 @@ describe('selectReceiptTarget', () => {
 })
 
 describe('runReceipt', () => {
-  afterEach(() => {
-    // No receipt path mutates process.env; keep a guard assertion available.
-  })
-
   it('reviews only the last commit, prints cost and latency, and keeps the sentinel key private', async () => {
     const dir = await buildReceiptRepo()
     await writeFile(join(dir, 'src/head.ts'), 'export const head = "DIRTY_SECRET_TOKEN"\n')
@@ -205,7 +213,7 @@ describe('runReceipt', () => {
     const config = await configFor(dir)
     const result = await runReceipt({
       cwd: dir,
-      env: { ...MIN_ENV, OPENROUTER_API_KEY: SENTINEL },
+      env: minEnv({ OPENROUTER_API_KEY: SENTINEL }),
       out: out.out,
       err: out.out,
       apiKey: SENTINEL,
@@ -233,6 +241,9 @@ describe('runReceipt', () => {
     expect(promptText).not.toContain('DIRTY_SECRET_TOKEN')
     expect(promptText).not.toContain('UNTRACKED_SECRET_TOKEN')
     expect(childCalls.length).toBeGreaterThan(0)
+    expect(
+      childCalls.filter((call) => call.args.includes('diff') && call.args.includes('--no-ext-diff')),
+    ).toHaveLength(1)
     for (const call of childCalls) {
       expect(JSON.stringify(call.args)).not.toContain(SENTINEL)
       expect(JSON.stringify(call.baseEnv ?? {})).not.toContain(SENTINEL)
@@ -253,6 +264,8 @@ describe('runReceipt', () => {
     await commit(dir, { 'src/base.ts': 'export const base = 1\n' }, 'base')
     await write(dir, {
       '.env': 'OPENROUTER_API_KEY=ENV_SECRET_SENTINEL\n',
+      '.envrc': 'export API_TOKEN=ENVRC_SECRET_SENTINEL\n',
+      '.env-prod': 'OPENROUTER_API_KEY=ENV_DASH_SECRET_SENTINEL\n',
       'credentials.json': '{"token":"CREDENTIALS_SECRET_SENTINEL"}\n',
       'src/public.ts': 'export const visible = "PUBLIC_WORKTREE_CONTENT"\n',
     })
@@ -262,7 +275,7 @@ describe('runReceipt', () => {
     const out = outCollector()
     const result = await runReceipt({
       cwd: dir,
-      env: MIN_ENV,
+      env: minEnv(),
       out: out.out,
       err: out.out,
       apiKey: SENTINEL,
@@ -273,6 +286,8 @@ describe('runReceipt', () => {
     const prompt = JSON.stringify(client.calls.map((c) => c.messages))
     expect(prompt).toContain('PUBLIC_WORKTREE_CONTENT')
     expect(prompt).not.toContain('ENV_SECRET_SENTINEL')
+    expect(prompt).not.toContain('ENVRC_SECRET_SENTINEL')
+    expect(prompt).not.toContain('ENV_DASH_SECRET_SENTINEL')
     expect(prompt).not.toContain('CREDENTIALS_SECRET_SENTINEL')
   })
 
@@ -286,7 +301,7 @@ describe('runReceipt', () => {
     const out = outCollector()
     const result = await runReceipt({
       cwd: dir,
-      env: MIN_ENV,
+      env: minEnv(),
       out: out.out,
       err: out.out,
       apiKey: SENTINEL,
@@ -302,7 +317,7 @@ describe('runReceipt', () => {
     let constructed = false
     const emptyResult = await runReceipt({
       cwd: empty,
-      env: MIN_ENV,
+      env: minEnv(),
       out: emptyOut.out,
       apiKey: SENTINEL,
       config: resolveConfig({ decisionModel: '' }),
@@ -321,7 +336,7 @@ describe('runReceipt', () => {
     const out = outCollector()
     const result = await runReceipt({
       cwd: dir,
-      env: MIN_ENV,
+      env: minEnv(),
       out: out.out,
       apiKey: SENTINEL,
       config: resolveConfig({ decisionModel: '' }),
@@ -344,7 +359,7 @@ describe('runReceipt', () => {
     const out = outCollector()
     const result = await runReceipt({
       cwd: dir,
-      env: MIN_ENV,
+      env: minEnv(),
       out: out.out,
       apiKey: SENTINEL,
       config: resolveConfig({ decisionModel: '' }),
@@ -371,7 +386,7 @@ describe('runReceipt', () => {
     const out = outCollector()
     const result = await runReceipt({
       cwd: dir,
-      env: MIN_ENV,
+      env: minEnv(),
       out: out.out,
       apiKey: SENTINEL,
       config: resolveConfig({ decisionModel: '' }),
@@ -406,7 +421,7 @@ describe('runReceipt', () => {
     const out = outCollector()
     const result = await runReceipt({
       cwd: dir,
-      env: MIN_ENV,
+      env: minEnv(),
       out: out.out,
       apiKey: SENTINEL,
       config: resolveConfig({ decisionModel: '' }),
@@ -421,7 +436,7 @@ describe('runReceipt', () => {
     const out = outCollector()
     const result = await runReceipt({
       cwd: dir,
-      env: MIN_ENV,
+      env: minEnv(),
       out: out.out,
       err: out.out,
       apiKey: SENTINEL,
@@ -455,7 +470,7 @@ describe('runReceipt', () => {
     const out = outCollector()
     const result = await runReceipt({
       cwd: dir,
-      env: MIN_ENV,
+      env: minEnv(),
       out: out.out,
       err: out.out,
       apiKey: SENTINEL,
@@ -465,6 +480,89 @@ describe('runReceipt', () => {
     expect(result).toMatchObject({ kind: 'success', partial: true })
     expect(result.kind === 'success' && result.calls).toBeGreaterThan(0)
     expect(out.text().toLowerCase()).toContain('partial coverage')
+  })
+
+  it('fails with receipt not produced when the budget trips on triage before any chunk', async () => {
+    const dir = await initRepo()
+    const config = {
+      decisionModel: 'stub/decision',
+      review: { triage: 'route' },
+      codeReviewBudgetUsd: 0.0001,
+    }
+    await commit(
+      dir,
+      {
+        'argus-reviewer.config.json': JSON.stringify(config),
+        'src/head.ts': 'export const head = "TRIAGE_ONLY"\n',
+      },
+      'base',
+    )
+    await commit(dir, { 'src/head.ts': 'export const head = "TRIAGE_ONLY_2"\n' }, 'triage')
+    const out = outCollector()
+    const model = new StubClient([PASS])
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            id: 'decide-1',
+            model: 'stub/decision',
+            answers: {
+              needs_deep_review: { noul: 0.9 },
+              risk: { score: 5 },
+              top_risk_area: { choice: 'auth', confidence: 0.9 },
+            },
+            usage: { input_tokens: 1, output_tokens: 1, cost: 0.01 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+    const result = await runReceipt({
+      cwd: dir,
+      env: minEnv(),
+      out: out.out,
+      err: out.out,
+      apiKey: SENTINEL,
+      config: resolveConfig(config),
+      createClient: () => model,
+    })
+    expect(result.kind).toBe('failed')
+    expect(model.calls).toHaveLength(0)
+    expect(out.text()).toContain('receipt not produced')
+    expect(out.text()).toContain('before any code chunk was reviewed')
+    expect(out.text()).toContain('Cause:')
+    expect(out.text()).toContain('Fix:')
+    expect(out.text()).not.toContain('Receipt verdict')
+  })
+
+  it('resolves checkout trust before loading an unconfigured repository TS config', async () => {
+    const dir = await initRepo()
+    const marker = join(dir, 'config-executed.marker')
+    const hostile = [
+      "import { writeFileSync } from 'node:fs'",
+      `writeFileSync(${JSON.stringify(marker)}, 'executed')`,
+      'export default { decisionModel: "" }',
+      '',
+    ].join('\n')
+    await commit(
+      dir,
+      { 'argus-reviewer.config.ts': hostile, 'src/base.ts': 'export const base = 1\n' },
+      'base',
+    )
+    await commit(dir, { 'src/head.ts': 'export const head = 2\n' }, 'head')
+    const out = outCollector()
+    const result = await runReceipt({
+      cwd: dir,
+      env: minEnv({ ARGUS_UNTRUSTED: '1' }),
+      out: out.out,
+      err: out.out,
+      apiKey: SENTINEL,
+      createClient: () => new StubClient([PASS]),
+    })
+    expect(result).toMatchObject({ kind: 'success' })
+    expect(existsSync(marker)).toBe(false)
+    expect(out.text()).toContain('trust: untrusted')
   })
 
   it('fails with receipt not produced on a before-start budget-cap skip', async () => {
@@ -489,7 +587,7 @@ describe('runReceipt', () => {
     let constructed = false
     const result = await runReceipt({
       cwd: dir,
-      env: { ...MIN_ENV, ARGUS_SPEND_JOURNAL_DIR: '' },
+      env: minEnv({ ARGUS_SPEND_JOURNAL_DIR: '' }),
       out: out.out,
       err: out.out,
       apiKey: SENTINEL,
@@ -505,5 +603,31 @@ describe('runReceipt', () => {
     expect(out.text()).toContain('Cause:')
     expect(out.text()).toContain('Fix:')
     expect(out.text()).not.toContain('Receipt verdict')
+  })
+})
+
+describe('hasReviewCoverage', () => {
+  const scope = (chunksReviewed?: number) => ({
+    totalFiles: 1,
+    reviewedFiles: 1,
+    excludedFiles: 0,
+    chunksTotal: 1,
+    ...(chunksReviewed !== undefined ? { chunksReviewed } : {}),
+    excludedSample: [],
+  })
+  const call: CallCost = { model: 'm', provider: 'p', tokens: 1, costUsd: 0.001, kind: 'code' }
+
+  it('treats triage-only calls with zero reviewed chunks as no review coverage', () => {
+    expect(hasReviewCoverage({ scope: scope(0), calls: [call] })).toBe(false)
+  })
+
+  it('counts reviewed chunks as coverage even with a budget stop', () => {
+    expect(hasReviewCoverage({ scope: scope(1), calls: [] })).toBe(true)
+  })
+
+  it('falls back to model calls when scope lacks chunksReviewed', () => {
+    expect(hasReviewCoverage({ calls: [call] })).toBe(true)
+    expect(hasReviewCoverage({ calls: [] })).toBe(false)
+    expect(hasReviewCoverage({ scope: scope(), calls: [call] })).toBe(true)
   })
 })

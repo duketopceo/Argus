@@ -9,8 +9,12 @@ const GH_TIMEOUT_MS = 30_000
 const RETAINED_ENV_KEYS = [
   'PATH',
   'HOME',
+  'APPDATA',
+  'USERPROFILE',
   'GH_TOKEN',
   'GITHUB_TOKEN',
+  'GH_ENTERPRISE_TOKEN',
+  'GITHUB_ENTERPRISE_TOKEN',
   'GH_CONFIG_DIR',
   'XDG_CONFIG_HOME',
   'XDG_CACHE_HOME',
@@ -34,7 +38,6 @@ export interface SecretSetupOptions {
   cwd: string
   env: NodeJS.ProcessEnv
   exec: ExecFn
-  out: (line: string) => void
   prompt?: PromptFn
   apiKey: string
   keySource: 'shell' | 'minted'
@@ -54,8 +57,12 @@ export function buildGhSecretEnv(
   ghEnv: Record<string, string> = {},
 ): Record<string, string> {
   const out: Record<string, string> = {}
+  const envEntries = Object.entries(env)
   for (const key of RETAINED_ENV_KEYS) {
-    const value = env[key]
+    let value = env[key]
+    if (value === undefined) {
+      value = envEntries.find(([entryKey]) => entryKey.toUpperCase() === key)?.[1]
+    }
     if (value !== undefined && value !== '') out[key] = value
   }
   for (const [key, value] of Object.entries(ghEnv)) {
@@ -87,12 +94,14 @@ export async function inspectSecretPrerequisites(opts: {
   try {
     const auth = await opts.exec(
       'gh',
-      ['auth', 'status'],
+      ['auth', 'status', '--hostname', origin.host, '--active'],
       5_000,
       undefined,
       { baseEnv },
     )
-    authCode = auth.code
+    const missingBinary =
+      auth.spawnError === true || /ENOENT|not found|no such file/i.test(auth.stderr)
+    authCode = missingBinary ? undefined : auth.code
   } catch {
     authCode = undefined
   }

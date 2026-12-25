@@ -41,7 +41,7 @@ export function originFromRemote(remote: { host: string; repo: string }): RepoOr
     host: remote.host,
     repo: remote.repo,
     webBase,
-    ghEnv: ghSubprocessEnv(webBase),
+    ghEnv: { ...ghSubprocessEnv(webBase), GH_HOST: remote.host },
   }
 }
 

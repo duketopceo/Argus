@@ -10,6 +10,26 @@ export function effectiveCodeModel(config, env) {
     return config.code_model ?? config.model;
 }
 /**
+ * Effective review mode: valid ARGUS_REVIEW_MODE overrides checkout config,
+ * matching code-review's operator-env precedence.
+ */
+export function effectiveReviewMode(config, env) {
+    const envMode = env.ARGUS_REVIEW_MODE?.trim();
+    if (envMode === 'realtime' || envMode === 'batch')
+        return envMode;
+    return config.review.mode;
+}
+/**
+ * Effective batch model override: non-empty ARGUS_BATCH_MODEL wins over
+ * checkout config, matching code-review's operator-env precedence.
+ */
+export function effectiveBatchModel(config, env) {
+    const envModel = env.ARGUS_BATCH_MODEL?.trim();
+    if (envModel !== undefined && envModel !== '')
+        return envModel;
+    return config.review.batchModel;
+}
+/**
  * Every model a code review can send chunks to: the effective code model,
  * the triage-routed low-risk model when configured, and the resolved batch
  * model when batch mode is enabled. Order is stable and deduplicated.
@@ -20,16 +40,16 @@ export function reviewModelCandidates(config, env) {
     if (config.review.triage === 'route' && config.review.lowRiskModel !== undefined) {
         models.add(config.review.lowRiskModel);
     }
-    if (config.review.mode === 'batch') {
-        models.add(resolveBatchModel(codeModel, config.review.batchModel));
+    if (effectiveReviewMode(config, env) === 'batch') {
+        models.add(resolveBatchModel(codeModel, effectiveBatchModel(config, env)));
     }
     return [...models];
 }
 /** The model most likely to run the first review, used in progress copy. */
 export function primaryReviewModel(config, env) {
     const codeModel = effectiveCodeModel(config, env);
-    if (config.review.mode === 'batch') {
-        return resolveBatchModel(codeModel, config.review.batchModel);
+    if (effectiveReviewMode(config, env) === 'batch') {
+        return resolveBatchModel(codeModel, effectiveBatchModel(config, env));
     }
     return codeModel;
 }

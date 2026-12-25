@@ -96,9 +96,12 @@ function bodyInfo(
   keySource: 'shell' | 'minted',
   summary: KeySummary,
   secretStatus: 'configured' | 'not-configured',
+  secretWritten: boolean,
 ): PrOnboardingInfo {
+  if (!secretWritten) return { secretConfigured: secretStatus === 'configured' }
   return {
-    secretConfigured: secretStatus === 'configured',
+    secretConfigured: true,
+    secretWritten: true,
     keySource,
     ...(summary.expiresAt !== undefined ? { expiresAt: summary.expiresAt } : {}),
   }
@@ -177,18 +180,21 @@ export async function runOnboardingFlow(opts: OnboardingFlowOptions): Promise<On
   printPreflightChecks(opts.out, preflight.checks)
   if (preflight.hardFailure) {
     opts.out('Preflight failed; no secret was written and no model call was made.')
+    if (keySource === 'minted') {
+      for (const line of sessionOnlyCopy(preflight.key, origin)) opts.out(line)
+    }
     return { kind: 'hard-failure', keySource, keySummary: preflight.key, body: { secretConfigured: false } }
   }
 
   printKeySummary(opts.out, keySource, preflight.key)
 
   let secretStatus: 'configured' | 'not-configured' = 'not-configured'
+  let secretWritten = false
   let secretFailure = false
   const secretResult: SecretSetupResult = await setupGitHubSecret({
     cwd: opts.cwd,
     env: opts.env,
     exec,
-    out: opts.out,
     prompt,
     apiKey,
     keySource,
@@ -198,6 +204,7 @@ export async function runOnboardingFlow(opts: OnboardingFlowOptions): Promise<On
   })
   if (secretResult.kind === 'written') {
     secretStatus = 'configured'
+    secretWritten = true
     opts.out('Repository secret OPENROUTER_API_KEY is configured.')
     opts.out(
       'Local shell runs still need their own OPENROUTER_API_KEY from https://openrouter.ai/settings/keys.',
@@ -206,6 +213,9 @@ export async function runOnboardingFlow(opts: OnboardingFlowOptions): Promise<On
     if (secretResult.existing) {
       secretStatus = 'configured'
       opts.out('Repository secret OPENROUTER_API_KEY already exists and was left unchanged.')
+      if (keySource === 'minted') {
+        for (const line of sessionOnlyCopy(preflight.key, origin)) opts.out(line)
+      }
     } else if (keySource === 'minted') {
       for (const line of sessionOnlyCopy(preflight.key, origin)) opts.out(line)
     } else {
@@ -222,6 +232,9 @@ export async function runOnboardingFlow(opts: OnboardingFlowOptions): Promise<On
   } else {
     secretFailure = true
     opts.out(`Secret setup failed: ${secretResult.message}`)
+    if (keySource === 'minted') {
+      for (const line of sessionOnlyCopy(preflight.key, origin)) opts.out(line)
+    }
   }
 
   opts.out(`Running the local first-review receipt (${primaryReviewModel(config, opts.env)}).`)
@@ -237,7 +250,7 @@ export async function runOnboardingFlow(opts: OnboardingFlowOptions): Promise<On
     ...(opts.now !== undefined ? { now: opts.now } : {}),
   })
 
-  const info = bodyInfo(keySource, preflight.key, secretStatus)
+  const info = bodyInfo(keySource, preflight.key, secretStatus, secretWritten)
   const base = {
     keySource,
     keySummary: preflight.key,

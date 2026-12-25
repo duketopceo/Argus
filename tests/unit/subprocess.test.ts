@@ -25,4 +25,15 @@ describe('onboarding subprocess environment', () => {
       PATH: '/usr/bin',
     })
   })
+
+  it('strips case variants such as openrouter_api_key', () => {
+    expect(
+      stripOpenRouterKey({
+        PATH: '/usr/bin',
+        openrouter_api_key: 'lower-sentinel',
+        OpenRouter_Api_Key: 'mixed-sentinel',
+        SAFE: '1',
+      }),
+    ).toEqual({ PATH: '/usr/bin', SAFE: '1' })
+  })
 })

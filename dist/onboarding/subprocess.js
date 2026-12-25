@@ -2,7 +2,7 @@
 export function stripOpenRouterKey(input) {
     const clean = {};
     for (const [key, value] of Object.entries(input)) {
-        if (key === 'OPENROUTER_API_KEY' || value === undefined)
+        if (key.toUpperCase() === 'OPENROUTER_API_KEY' || value === undefined)
             continue;
         clean[key] = value;
     }

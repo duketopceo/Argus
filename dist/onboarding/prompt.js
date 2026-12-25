@@ -1,26 +1,42 @@
 import { createInterface } from 'node:readline/promises';
 import { spawn } from 'node:child_process';
 import { stdin, stdout } from 'node:process';
-export async function defaultPrompt(question, opts) {
+export async function promptOnStreams(input, output, question, opts) {
     if (opts?.signal?.aborted)
         throw new DOMException('Aborted', 'AbortError');
-    const rl = createInterface({ input: stdin, output: stdout });
-    const onAbort = () => {
-        rl.close();
-        rejectAbort(new DOMException('Aborted', 'AbortError'));
-    };
+    const rl = createInterface({ input, output });
+    let settled = false;
     let rejectAbort = () => undefined;
+    let rejectClosed = () => undefined;
     const aborted = new Promise((_, reject) => {
         rejectAbort = reject;
     });
+    const closed = new Promise((_, reject) => {
+        rejectClosed = reject;
+    });
+    const onAbort = () => {
+        rejectAbort(new DOMException('Aborted', 'AbortError'));
+        rl.close();
+    };
+    const onClose = () => {
+        setImmediate(() => {
+            if (!settled)
+                rejectClosed(new Error('input closed before an answer was given'));
+        });
+    };
+    rl.once('close', onClose);
     opts?.signal?.addEventListener('abort', onAbort, { once: true });
     try {
-        return await Promise.race([rl.question(question), aborted]);
+        return await Promise.race([rl.question(question), aborted, closed]);
     }
     finally {
+        settled = true;
         opts?.signal?.removeEventListener('abort', onAbort);
         rl.close();
     }
+}
+export async function defaultPrompt(question, opts) {
+    return await promptOnStreams(stdin, stdout, question, opts);
 }
 export async function confirmPrompt(prompt, question, opts) {
     const answer = await prompt(`${question} [y/N] `, opts);

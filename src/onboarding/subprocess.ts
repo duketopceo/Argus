@@ -6,7 +6,7 @@ export function stripOpenRouterKey(
 ): Record<string, string> {
   const clean: Record<string, string> = {}
   for (const [key, value] of Object.entries(input)) {
-    if (key === 'OPENROUTER_API_KEY' || value === undefined) continue
+    if (key.toUpperCase() === 'OPENROUTER_API_KEY' || value === undefined) continue
     clean[key] = value
   }
   return clean

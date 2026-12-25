@@ -16,6 +16,7 @@ export const KEY_LIMIT_USD = 5
 export const KEY_EXPIRATION_DAYS = 30
 export const KEY_LABEL = 'Argus onboarding'
 export const LOOPBACK_TIMEOUT_MS = 120_000
+const EXCHANGE_TIMEOUT_MS = 15_000
 
 export const MANUAL_KEY_INSTRUCTIONS = [
   'Set OPENROUTER_API_KEY in your shell from https://openrouter.ai/settings/keys,',
@@ -81,7 +82,7 @@ function isValidAuthCode(code: string): boolean {
 }
 
 export function defaultWaitForEnter(signal: AbortSignal): Promise<boolean> {
-  if (!process.stdin.isTTY) return new Promise(() => undefined)
+  if (!process.stdin.isTTY) return Promise.resolve(false)
   return new Promise((resolve) => {
     const wasFlowing = process.stdin.readableFlowing === true
     let settled = false
@@ -89,6 +90,8 @@ export function defaultWaitForEnter(signal: AbortSignal): Promise<boolean> {
       if (settled) return
       settled = true
       process.stdin.off('data', onData)
+      process.stdin.off('end', onEnd)
+      process.stdin.off('close', onEnd)
       signal.removeEventListener('abort', onAbort)
       if (!wasFlowing) process.stdin.pause()
       resolve(value)
@@ -97,13 +100,16 @@ export function defaultWaitForEnter(signal: AbortSignal): Promise<boolean> {
       const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
       if (text.includes('\n') || text.includes('\r')) finish(true)
     }
+    const onEnd = () => finish(false)
     const onAbort = () => finish(false)
-    if (signal.aborted) {
+    if (signal.aborted || process.stdin.readableEnded || process.stdin.destroyed) {
       finish(false)
       return
     }
     signal.addEventListener('abort', onAbort, { once: true })
     process.stdin.on('data', onData)
+    process.stdin.once('end', onEnd)
+    process.stdin.once('close', onEnd)
     process.stdin.resume()
   })
 }
@@ -191,7 +197,9 @@ async function runLoopback(
   })
   const outcome = await Promise.race([
     callback.then((value) => ({ kind: value.kind === 'code' ? 'code' as const : 'closed' as const, value })),
-    enter.then((pressed) => ({ kind: pressed ? 'enter' as const : 'closed' as const })),
+    enter.then((pressed) =>
+      pressed ? { kind: 'enter' as const } : new Promise<never>(() => undefined),
+    ),
     timedOut.then(() => ({ kind: 'timeout' as const })),
   ])
   controller.abort()
@@ -238,44 +246,51 @@ async function exchangeCode(
   verifier: string,
   opts: { out: (line: string) => void; fetch: FetchLike },
 ): Promise<AuthResult> {
-  let res: Response
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), EXCHANGE_TIMEOUT_MS)
   try {
-    res = await opts.fetch(OPENROUTER_EXCHANGE_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        code,
-        code_verifier: verifier,
-        code_challenge_method: 'S256',
-      }),
-    })
-  } catch {
-    opts.out('Authorization exchange failed: network error.')
-    for (const line of MANUAL_KEY_INSTRUCTIONS) opts.out(line)
-    return { kind: 'failed', message: 'authorization exchange network error' }
+    let res: Response
+    try {
+      res = await opts.fetch(OPENROUTER_EXCHANGE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          code_verifier: verifier,
+          code_challenge_method: 'S256',
+        }),
+        signal: controller.signal,
+      })
+    } catch {
+      opts.out('Authorization exchange failed: network error.')
+      for (const line of MANUAL_KEY_INSTRUCTIONS) opts.out(line)
+      return { kind: 'failed', message: 'authorization exchange network error' }
+    }
+    if (!res.ok) {
+      const status = res.status >= 400 && res.status <= 599 ? res.status : 'unknown'
+      opts.out(`Authorization exchange failed (HTTP ${status}).`)
+      for (const line of MANUAL_KEY_INSTRUCTIONS) opts.out(line)
+      return { kind: 'failed', message: `authorization exchange failed (HTTP ${status})` }
+    }
+    let parsed: unknown
+    try {
+      parsed = await res.json()
+    } catch {
+      parsed = undefined
+    }
+    const key = typeof parsed === 'object' && parsed !== null && 'key' in parsed
+      ? (parsed as { key?: unknown }).key
+      : undefined
+    if (typeof key !== 'string' || key.length === 0) {
+      opts.out('Authorization exchange returned an unusable response.')
+      for (const line of MANUAL_KEY_INSTRUCTIONS) opts.out(line)
+      return { kind: 'failed', message: 'authorization exchange returned no key' }
+    }
+    opts.out('OpenRouter key authorized for this session.')
+    return { kind: 'minted', apiKey: key }
+  } finally {
+    clearTimeout(timer)
   }
-  if (!res.ok) {
-    const status = res.status >= 400 && res.status <= 599 ? res.status : 'unknown'
-    opts.out(`Authorization exchange failed (HTTP ${status}).`)
-    for (const line of MANUAL_KEY_INSTRUCTIONS) opts.out(line)
-    return { kind: 'failed', message: `authorization exchange failed (HTTP ${status})` }
-  }
-  let parsed: unknown
-  try {
-    parsed = await res.json()
-  } catch {
-    parsed = undefined
-  }
-  const key = typeof parsed === 'object' && parsed !== null && 'key' in parsed
-    ? (parsed as { key?: unknown }).key
-    : undefined
-  if (typeof key !== 'string' || key.length === 0) {
-    opts.out('Authorization exchange returned an unusable response.')
-    for (const line of MANUAL_KEY_INSTRUCTIONS) opts.out(line)
-    return { kind: 'failed', message: 'authorization exchange returned no key' }
-  }
-  opts.out('OpenRouter key authorized for this session.')
-  return { kind: 'minted', apiKey: key }
 }
 
 export async function acquireOpenRouterKey(opts: AuthOptions): Promise<AuthResult> {

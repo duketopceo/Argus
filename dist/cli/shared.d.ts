@@ -80,7 +80,9 @@ export declare function reportError(ctx: Ctx, e: unknown, context: string | unde
 /** A usage error (exit 2 at the call site): the message is the summary, a help command the fix. */
 export declare function usageError(ctx: Ctx, context: string | undefined, message: string, fix?: string): void;
 /** loadConfig, with any failure classified as CONFIG_INVALID (R14). */
-export declare function loadCliConfig(ctx: Ctx, trust: Parameters<typeof loadConfig>[1]['trust']): Promise<Config>;
+export declare function loadCliConfig(ctx: Ctx, trust: Parameters<typeof loadConfig>[1]['trust'], opts?: {
+    readOnly?: boolean;
+}): Promise<Config>;
 export declare function renderUsage(style: Styler): string;
 export declare const RECORD_USAGE = "Usage: argus-reviewer record \"<flow description>\" --url <target> [options]\n\nOptions:\n  --url <url>        Target URL (falls back to config.target.url)\n  --name <name>      Flow name for the cache + generated test file\n  --tests-dir <dir>  Where to write the generated test file (default: config testsDir or ./tests)\n  --max-steps <n>    Step cap before giving up on 'done' (default: config recordStepCap or 40)\n\n  -h, --help         Show this help";
 export declare const RUN_USAGE = "Usage: argus-reviewer run [pattern] [options]\n\n\nDiscovers *.test.{ts,mts,mjs,js} under the tests dir, executes each against the\ntarget, and writes JUnit XML + a JSON run report.\n\nOptions:\n  [pattern]          Only run test files whose path contains this substring\n  --url <url>        Target URL (falls back to config.target.url)\n  --dir <dir>        Tests directory (default: config testsDir or ./tests)\n  --report-dir <dir> Report output dir (default: config reportDir or ./argus-reviewer-report)\n  --cache-dir <dir>  Fingerprint cache dir (default: config cacheDir)\n  --keep-alive       On failure, hold an argus-booted target up for inspection\n                     (interactive sessions only; skipped on CI/non-TTY)\n  --keep-alive-ttl <sec>  Keep-alive window in seconds (default 300, max 3600)\n  -h, --help         Show this help";

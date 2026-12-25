@@ -8,6 +8,11 @@ import { cmdCodeReview } from '../cli/code-review.js';
 import { loadLocalDiff } from '../cli/review-shared.js';
 import { PLAIN } from '../ui/style.js';
 import { scrubbedExec, stripOpenRouterKey } from './subprocess.js';
+import { resolveTrust } from '../trust.js';
+export function hasReviewCoverage(report) {
+    const chunksReviewed = report.scope?.chunksReviewed;
+    return chunksReviewed !== undefined ? chunksReviewed > 0 : report.calls.length > 0;
+}
 function receiptExcludeDirs(cwd, config) {
     return [
         resolve(cwd, config.cacheDir ?? '.argus-reviewer-cache'),
@@ -31,7 +36,16 @@ export async function selectReceiptTarget(cwd, exec = defaultExec, excludeDirs =
         if (unborn.files.length === 0) {
             return { kind: 'skip', reason: 'unborn repository has no files to review' };
         }
-        return { kind: 'target', target: { kind: 'unborn' }, label: 'unborn working tree' };
+        return {
+            kind: 'target',
+            target: { kind: 'unborn' },
+            label: 'unborn working tree',
+            review: {
+                result: unborn,
+                baseLabel: 'unborn',
+                detail: 'local diff is bound to the unborn working tree, not a pushed head',
+            },
+        };
     }
     const headSha = head.stdout.trim();
     const parents = await exec('git', ['-C', cwd, 'rev-list', '--parents', '-n', '1', 'HEAD'], 30_000);
@@ -43,7 +57,7 @@ export async function selectReceiptTarget(cwd, exec = defaultExec, excludeDirs =
     if (parentSha !== undefined) {
         const commit = await loadLocalDiff(cwd, undefined, exec, {
             excludeDirs,
-            scope: { kind: 'commit', parentSha },
+            scope: { kind: 'commit', parentSha, commitSha: headSha },
             omitSensitiveNewFiles,
         });
         if ('error' in commit)
@@ -53,6 +67,11 @@ export async function selectReceiptTarget(cwd, exec = defaultExec, excludeDirs =
                 kind: 'target',
                 target: { kind: 'commit', parentSha, commitSha: headSha },
                 label: `last commit ${headSha.slice(0, 8)}`,
+                review: {
+                    result: commit,
+                    baseLabel: 'HEAD^',
+                    detail: 'local diff is bound to the last commit, not a pushed head',
+                },
             };
         }
     }
@@ -64,6 +83,7 @@ export async function selectReceiptTarget(cwd, exec = defaultExec, excludeDirs =
             kind: 'target',
             target: { kind: 'worktree', headSha },
             label: 'working tree changes',
+            review: { result: worktree, baseLabel: 'HEAD' },
         };
     }
     return {
@@ -81,7 +101,13 @@ export async function runReceipt(opts) {
     const err = opts.err ?? opts.out;
     let config;
     try {
-        config = opts.config ?? (await loadConfig(opts.cwd, { note: err, trust: 'trusted' }));
+        if (opts.config !== undefined) {
+            config = opts.config;
+        }
+        else {
+            const trust = await resolveTrust({ env: opts.env, note: err });
+            config = await loadConfig(opts.cwd, { note: err, trust: trust.trust });
+        }
     }
     catch (e) {
         return { kind: 'failed', message: `receipt config failed: ${e.message}` };
@@ -97,7 +123,6 @@ export async function runReceipt(opts) {
         opts.out(`receipt skipped: ${selected.reason}.`);
         return { kind: 'skipped', reason: selected.reason };
     }
-    const target = selected.target;
     const model = primaryReviewModel(config, opts.env);
     opts.out(`Receipt target: ${selected.label} (${model}) - this is a billed review.`);
     const reportDir = await mkdtemp(join(tmpdir(), 'argus-onboarding-receipt-'));
@@ -126,7 +151,7 @@ export async function runReceipt(opts) {
     const started = now();
     let exitCode;
     try {
-        exitCode = await cmdCodeReview(['--report-dir', reportDir], ctx, deps, { apiKey: opts.apiKey, localTarget: target, extraExcludeDirs: excludeDirs, omitSensitiveNewFiles: true });
+        exitCode = await cmdCodeReview(['--report-dir', reportDir], ctx, deps, { apiKey: opts.apiKey, preloadedLocalReview: selected.review });
         const elapsedMs = Math.max(0, now() - started);
         if (exitCode !== 0) {
             opts.out(`receipt failed: code review exited ${exitCode}.`);
@@ -158,10 +183,10 @@ export async function runReceipt(opts) {
             return { kind: 'skipped', reason: report.summary };
         }
         const calls = report.calls.length;
-        if (report.budgetExceeded && calls === 0) {
-            const cause = 'the local review budget stopped the run before any model call completed';
+        if (report.budgetExceeded && !hasReviewCoverage(report)) {
+            const cause = 'the local review budget stopped the run before any code chunk was reviewed';
             const fix = 'raise the local code-review budget or wait for period caps to reset';
-            opts.out('receipt not produced: review stopped before any model call.');
+            opts.out('receipt not produced: review stopped before any code chunk was reviewed.');
             opts.out(`Cause: ${cause}`);
             opts.out(`Fix: ${fix}`);
             return { kind: 'failed', message: 'receipt not produced', cause, fix };

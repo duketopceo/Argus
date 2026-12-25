@@ -29,7 +29,9 @@ export function renderPrBody(input) {
     const secretSection = onboarding?.secretConfigured
         ? `### Repository secret
 
-- [x] \`OPENROUTER_API_KEY\` repository secret configured by the interactive \`argus-reviewer init --pr\` flow.
+- [x] \`OPENROUTER_API_KEY\` repository secret ${onboarding.secretWritten
+            ? 'configured by the interactive `argus-reviewer init --pr` flow.'
+            : 'already configured; the interactive `argus-reviewer init --pr` flow left it unchanged.'}
 ${reviewLine}
 - [ ] Local shell runs still need their own \`OPENROUTER_API_KEY\` from https://openrouter.ai/settings/keys.`
         : `### Before merging: add the secret
@@ -38,9 +40,10 @@ ${reviewLine}
   - Or from your own terminal: \`gh secret set OPENROUTER_API_KEY --repo ${repo}\`
 ${reviewLine}`;
     const rotationKey = onboarding?.keySource === 'minted' ? 'minted key' : 'key';
-    const rotation = onboarding !== undefined && (onboarding.keySource === 'minted' || onboarding.expiresAt !== undefined)
+    const rotation = onboarding?.secretWritten === true &&
+        (onboarding.keySource === 'minted' || onboarding.expiresAt !== undefined)
         ? `
-- [ ] Rotate the ${rotationKey}${onboarding.expiresAt !== undefined ? ` before ${onboarding.expiresAt}` : ''} by minting a new key in OpenRouter and replacing the repository secret${onboarding.secretConfigured ? ' and local shell key' : ''}.`
+- [ ] Rotate the ${rotationKey}${onboarding.expiresAt !== undefined ? ` before ${onboarding.expiresAt}` : ''} by minting a new key in OpenRouter and replacing the repository secret and local shell key.`
         : '';
     return `## Add Argus reviewer
 

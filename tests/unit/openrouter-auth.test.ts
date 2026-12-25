@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
 import {
   acquireOpenRouterKey,
   buildLoopbackAuthUrl,
@@ -134,6 +135,60 @@ describe('openrouter auth', () => {
       if (oldFlowing) Object.defineProperty(process.stdin, 'readableFlowing', oldFlowing)
       else Reflect.deleteProperty(process.stdin, 'readableFlowing')
     }
+  })
+
+  it('resolves the Enter wait when stdin ends or is already closed', async () => {
+    const stdinDescriptor = Object.getOwnPropertyDescriptor(process, 'stdin')
+    const fake = Object.assign(new EventEmitter(), {
+      isTTY: true,
+      readableFlowing: null as boolean | null,
+      readableEnded: false,
+      destroyed: false,
+      resume: vi.fn(),
+      pause: vi.fn(),
+    })
+    Object.defineProperty(process, 'stdin', { value: fake, configurable: true })
+    try {
+      const waiting = defaultWaitForEnter(new AbortController().signal)
+      fake.emit('end')
+      await expect(waiting).resolves.toBe(false)
+      expect(fake.resume).toHaveBeenCalled()
+      expect(fake.pause).toHaveBeenCalled()
+      expect(fake.listenerCount('end')).toBe(0)
+      expect(fake.listenerCount('close')).toBe(0)
+      expect(fake.listenerCount('data')).toBe(0)
+
+      fake.readableEnded = true
+      const alreadyEnded = defaultWaitForEnter(new AbortController().signal)
+      await expect(alreadyEnded).resolves.toBe(false)
+      expect(fake.resume).toHaveBeenCalledTimes(1)
+    } finally {
+      if (stdinDescriptor !== undefined) Object.defineProperty(process, 'stdin', stdinDescriptor)
+    }
+  })
+
+  it('times out a stalled PKCE exchange and returns a failed result', async () => {
+    vi.useFakeTimers()
+    let seenSignal: AbortSignal | undefined
+    const result = acquireOpenRouterKey({
+      env: { SSH_CONNECTION: '1 2 3 4' },
+      out: () => undefined,
+      prompt: async () => CODE,
+      fetch: async (_input, init) => {
+        seenSignal = init?.signal ?? undefined
+        return await new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          )
+        })
+      },
+    })
+    await vi.advanceTimersByTimeAsync(15_000)
+    await expect(result).resolves.toEqual({
+      kind: 'failed',
+      message: 'authorization exchange network error',
+    })
+    expect(seenSignal?.aborted).toBe(true)
   })
 
   it('switches to paste-code when Enter is pressed during loopback wait', async () => {

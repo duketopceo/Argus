@@ -1,5 +1,6 @@
 import { type Config } from '../config.js';
 import { type ExecFn } from '../detect.js';
+import { type CodeReviewReport, type PreloadedLocalReview } from '../cli/review-shared.js';
 import type { CliDeps } from '../cli/shared.js';
 export type ReceiptTarget = {
     kind: 'commit';
@@ -29,6 +30,7 @@ export type ReceiptResult = {
     cause?: string;
     fix?: string;
 };
+export declare function hasReviewCoverage(report: Pick<CodeReviewReport, 'scope' | 'calls'>): boolean;
 export interface ReceiptOptions {
     cwd: string;
     env: NodeJS.ProcessEnv;
@@ -44,6 +46,7 @@ export type ReceiptTargetSelection = {
     kind: 'target';
     target: ReceiptTarget;
     label: string;
+    review: PreloadedLocalReview;
 } | {
     kind: 'skip';
     reason: string;

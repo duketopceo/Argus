@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -13,6 +13,7 @@ vi.mock('node:readline/promises', () => ({
       readlineState.questions.push(question)
       return readlineState.answer
     },
+    once: () => undefined,
     close: () => undefined,
   }),
 }))
@@ -27,10 +28,20 @@ import type { ProviderRules } from '../../src/config.js'
 
 const SHELL_KEY = 'sk-or-shell-sentinel-never-print'
 const MINTED_KEY = 'sk-or-minted-sentinel-never-print'
-const MIN_ENV = {
-  PATH: process.env.PATH ?? '',
-  HOME: process.env.HOME ?? '',
-  ARGUS_SPEND_JOURNAL_DIR: join(tmpdir(), 'argus-test-init-flow-journal'),
+let journalDir = ''
+beforeEach(async () => {
+  journalDir = await mkdtemp(join(tmpdir(), 'argus-test-init-flow-journal-'))
+})
+afterEach(async () => {
+  await rm(journalDir, { recursive: true, force: true })
+})
+function minEnv(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    PATH: process.env.PATH ?? '',
+    HOME: process.env.HOME ?? '',
+    ARGUS_SPEND_JOURNAL_DIR: journalDir,
+    ...extra,
+  }
 }
 const CONFIG_JSON = JSON.stringify({ decisionModel: '' })
 const EXPIRY = '2027-01-20T00:00:00.000Z'
@@ -70,10 +81,13 @@ class StubClient implements VisionClient {
 }
 
 function git(dir: string, args: string[]): string {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
+  )
   return execFileSync(
     'git',
     ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', env },
   )
 }
 
@@ -251,7 +265,7 @@ async function runInteractiveInit(
   const browserUrls: string[] = []
   const code = await main(['init'], {
     cwd,
-    env: { ...MIN_ENV, ...opts.env },
+    env: minEnv(opts.env),
     out: (l) => outLines.push(l),
     err: (l) => errLines.push(l),
     isTTY: true,
@@ -297,7 +311,8 @@ describe('interactive init onboarding', () => {
       out: (l) => out.push(l),
       err: () => undefined,
       isTTY: false,
-      env: { ...MIN_ENV },
+      isInteractive: false,
+      env: minEnv(),
       fetch: async () => {
         fetchCalled = true
         throw new Error('no fetch in noninteractive init')
@@ -347,27 +362,40 @@ describe('interactive init onboarding', () => {
   it('stdout TTY with piped stdin stays noninteractive and never calls prep seams', async () => {
     const cwd = await makeNonGit()
     let called = false
-    const code = await main(['init'], {
-      cwd,
-      out: () => undefined,
-      err: () => undefined,
-      isTTY: true,
-      env: { ...MIN_ENV },
-      fetch: async () => {
-        called = true
-        throw new Error('no fetch')
-      },
-      prompt: async () => {
-        called = true
-        return ''
-      },
-      createClient: () => {
-        called = true
-        throw new Error('no client')
-      },
-    })
-    expect(code).toBe(0)
-    expect(called).toBe(false)
+    const stdin = process.stdin as { isTTY?: boolean }
+    const stdout = process.stdout as { isTTY?: boolean }
+    const oldIn = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY')
+    const oldOut = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY')
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true })
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    try {
+      const code = await main(['init'], {
+        cwd,
+        out: () => undefined,
+        err: () => undefined,
+        isTTY: true,
+        env: minEnv(),
+        fetch: async () => {
+          called = true
+          throw new Error('no fetch')
+        },
+        prompt: async () => {
+          called = true
+          return ''
+        },
+        createClient: () => {
+          called = true
+          throw new Error('no client')
+        },
+      })
+      expect(code).toBe(0)
+      expect(called).toBe(false)
+    } finally {
+      if (oldIn) Object.defineProperty(process.stdin, 'isTTY', oldIn)
+      else delete stdin.isTTY
+      if (oldOut) Object.defineProperty(process.stdout, 'isTTY', oldOut)
+      else delete stdout.isTTY
+    }
   })
 
   it('env-key happy path confirms secret, runs receipt, and prints expiry and rotation guidance', async () => {
@@ -528,7 +556,7 @@ describe('interactive init onboarding', () => {
     const client = new StubClient([PASS])
     const code = await main(['init'], {
       cwd,
-      env: { ...MIN_ENV, OPENROUTER_API_KEY: SHELL_KEY },
+      env: minEnv({ OPENROUTER_API_KEY: SHELL_KEY }),
       out: (l) => {
         lines.push(l)
       },
@@ -572,6 +600,69 @@ describe('interactive init onboarding', () => {
     expect(r.out).toContain('Recovery:')
     expect(r.keys).toEqual([MINTED_KEY])
     expect(exec.calls.some((c) => c.cmd === 'gh' && c.args.includes('set'))).toBe(false)
+  })
+
+  it('minted key with a hard preflight failure reports session-only recovery', async () => {
+    const cwd = await makeRepo()
+    const exec = makeExec()
+    const fetch = makeFetch({ keyStatus: 401 })
+    const client = new StubClient([PASS])
+    const r = await runInteractiveInit(cwd, {
+      env: { SSH_CONNECTION: '1 2 3 4' },
+      promptAnswers: ['auth-code-12345678'],
+      exec,
+      fetch,
+      client,
+    })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain('Preflight failed')
+    expect(r.out).toContain('session-only')
+    expect(r.out).toContain('Recovery:')
+    expect(r.keys).toEqual([])
+    expect(fetch.exchanges).toHaveLength(1)
+    expect(fetch.authHeaders).toContain(`Bearer ${MINTED_KEY}`)
+    expect(exec.calls.some((c) => c.cmd === 'gh' && c.args.includes('set'))).toBe(false)
+  })
+
+  it('minted key with an existing secret reports session-only recovery', async () => {
+    const cwd = await makeRepo()
+    const exec = makeExec({
+      secrets: [{ name: 'OPENROUTER_API_KEY', updatedAt: '2026-12-20T00:00:00Z' }],
+    })
+    const fetch = makeFetch()
+    const client = new StubClient([PASS])
+    const r = await runInteractiveInit(cwd, {
+      env: { SSH_CONNECTION: '1 2 3 4' },
+      promptAnswers: ['auth-code-12345678', 'n'],
+      exec,
+      fetch,
+      client,
+    })
+    expect(r.code).toBe(0)
+    expect(r.out).toContain('already exists and was left unchanged')
+    expect(r.out).toContain('session-only')
+    expect(r.out).toContain('Recovery:')
+    expect(r.keys).toEqual([MINTED_KEY])
+    expect(exec.calls.some((c) => c.cmd === 'gh' && c.args.includes('set'))).toBe(false)
+  })
+
+  it('minted key with a secret write failure reports session-only recovery', async () => {
+    const cwd = await makeRepo()
+    const exec = makeExec({ secretSetCode: 1 })
+    const fetch = makeFetch()
+    const client = new StubClient([PASS])
+    const r = await runInteractiveInit(cwd, {
+      env: { SSH_CONNECTION: '1 2 3 4' },
+      promptAnswers: ['auth-code-12345678', 'y'],
+      exec,
+      fetch,
+      client,
+    })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain('Secret setup failed')
+    expect(r.out).toContain('session-only')
+    expect(r.out).toContain('Recovery:')
+    expect(r.keys).toEqual([MINTED_KEY])
   })
 
   it('secret write failure still runs the receipt and exits nonzero', async () => {

@@ -17,7 +17,6 @@ export interface SecretSetupOptions {
     cwd: string;
     env: NodeJS.ProcessEnv;
     exec: ExecFn;
-    out: (line: string) => void;
     prompt?: PromptFn;
     apiKey: string;
     keySource: 'shell' | 'minted';

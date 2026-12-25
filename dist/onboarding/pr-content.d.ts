@@ -3,8 +3,10 @@ export declare const DEFAULT_BRANCH = "argus/onboarding";
 export declare function validateRepo(repo: string): string | undefined;
 export declare function validateBranch(branch: string): string | undefined;
 export interface PrOnboardingInfo {
-    /** True only after the interactive flow confirmed and wrote the repository secret. */
+    /** True when the repository secret is configured, whether written now or already present. */
     secretConfigured: boolean;
+    /** True only when this interactive run wrote OPENROUTER_API_KEY. */
+    secretWritten?: boolean;
     keySource?: 'shell' | 'minted';
     /** Non-secret ISO expiry reported by preflight, when present. */
     expiresAt?: string;

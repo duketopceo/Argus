@@ -89,11 +89,14 @@ function parseModelSlug(slug) {
     const match = /^([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)(?::([A-Za-z0-9._-]+))?$/.exec(slug);
     if (match === null)
         return { error: `model id "${slug}" is malformed` };
+    const base = `${match[1]}/${match[2]}`;
     const variant = match[3];
-    if (variant !== undefined && variant !== 'free' && variant !== 'batch') {
+    if (variant === undefined)
+        return { endpointSlug: base };
+    if (!['free', 'batch', 'nitro', 'floor', 'exacto', 'online'].includes(variant)) {
         return { error: `model alias ":${variant}" is unknown` };
     }
-    return { base: `${match[1]}/${match[2]}` };
+    return { endpointSlug: variant === 'batch' ? base : `${base}:${variant}` };
 }
 async function fetchJson(url, apiKey, doFetch) {
     let res;
@@ -267,7 +270,7 @@ export async function runPreflight(opts) {
             if ('error' in parsedModel) {
                 return check(id, `Model ${model}`, 'fail', parsedModel.error, 'configure a valid OpenRouter model slug');
             }
-            const url = `${OPENROUTER_MODELS_URL}/${parsedModel.base}/endpoints`;
+            const url = `${OPENROUTER_MODELS_URL}/${parsedModel.endpointSlug}/endpoints`;
             const modelRes = await fetchJson(url, opts.apiKey, doFetch);
             if (!modelRes.ok) {
                 const status = modelRes.status;

@@ -33,7 +33,7 @@ export function originFromRemote(remote) {
         host: remote.host,
         repo: remote.repo,
         webBase,
-        ghEnv: ghSubprocessEnv(webBase),
+        ghEnv: { ...ghSubprocessEnv(webBase), GH_HOST: remote.host },
     };
 }
 export async function resolveOrigin(cwd, exec, timeoutMs = 30_000) {

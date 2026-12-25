@@ -32,7 +32,7 @@ import { CallCost } from '../vision/cost.js'
 import { DecisionClient } from '../vision/decisions.js'
 import { Ledger } from '../vision/ledger.js'
 import { BatchItemResult, type ToolCallRecord } from '../vision/openrouter.js'
-import { type PrFile, type CodeReviewReport, loadFixture, loadLocalDiff, resolveIncrementalBaseline, fetchPrFiles, diffLineRanges, diffLineTexts, type DroppedFinding, type ReviewFinding, type ReviewBatch, buildCodeReviewMessages, CODE_REVIEW_SCHEMA, parseCodeReview, filterToDiffLines, filterRevertNits, buildSynthesisMessages, carryForwardSuggestions, type ReviewScope, computeReviewEvent, isEffectiveBlocker, renderReviewComments } from './review-shared.js'
+import { type PrFile, type CodeReviewReport, loadFixture, loadLocalDiff, resolveIncrementalBaseline, fetchPrFiles, diffLineRanges, diffLineTexts, type DroppedFinding, type ReviewFinding, type ReviewBatch, buildCodeReviewMessages, CODE_REVIEW_SCHEMA, parseCodeReview, filterToDiffLines, filterRevertNits, buildSynthesisMessages, carryForwardSuggestions, type ReviewScope, computeReviewEvent, isEffectiveBlocker, renderReviewComments, type PreloadedLocalReview } from './review-shared.js'
 import { type Ctx, type CliDeps, CODE_REVIEW_USAGE, parseOpenRouterTrace, resolveCheckoutTrust, loadCliConfig, usageError, runNonceFrom, createClient, reportError } from './shared.js'
 import { mkdir } from 'node:fs/promises'
 import { resolve, join, basename } from 'node:path'
@@ -41,12 +41,7 @@ import { parseArgs } from 'node:util'
 
 export interface CodeReviewInternalOptions {
   apiKey?: string
-  localTarget?:
-    | { kind: 'commit'; parentSha: string }
-    | { kind: 'worktree' }
-    | { kind: 'unborn' }
-  extraExcludeDirs?: string[]
-  omitSensitiveNewFiles?: boolean
+  preloadedLocalReview?: PreloadedLocalReview
 }
 
 export async function cmdCodeReview(
@@ -111,13 +106,8 @@ export async function cmdCodeReview(
     )
     return 2
   }
-  const internalTarget = internal.localTarget
-  const internalLocalDetail =
-    internalTarget?.kind === 'commit'
-      ? 'local diff is bound to the last commit, not a pushed head'
-      : internalTarget?.kind === 'unborn'
-        ? 'local diff is bound to the unborn working tree, not a pushed head'
-        : undefined
+  const preloadedReview = internal.preloadedLocalReview
+  const internalLocalDetail = preloadedReview?.detail
   // --base reviews the local merge-base..worktree diff with zero GitHub
   // context (U16). diffBase/ARGUS_DIFF_BASE supply the default base only
   // when no PR context exists — that config already feeds flow-lane diff
@@ -134,7 +124,7 @@ export async function cmdCodeReview(
     baseToken !== undefined &&
     baseToken !== ''
   const localBaseRef =
-    fixtureDir === undefined && internalTarget === undefined
+    fixtureDir === undefined && preloadedReview === undefined
       ? baseFlag !== undefined && baseFlag !== ''
         ? baseFlag
         : hasPrContext
@@ -144,23 +134,17 @@ export async function cmdCodeReview(
             : undefined
       : undefined
   const localBaseLabel =
-    internalTarget === undefined
-      ? localBaseRef
-      : internalTarget.kind === 'commit'
-        ? 'HEAD^'
-        : internalTarget.kind === 'unborn'
-          ? 'unborn'
-          : 'HEAD'
+    preloadedReview === undefined ? localBaseRef : preloadedReview.baseLabel
   const repo =
     fixtureDir !== undefined
       ? basename(fixtureDir)
-      : localBaseRef !== undefined || internalTarget !== undefined
+      : localBaseRef !== undefined || preloadedReview !== undefined
         ? basename(ctx.cwd)
         : (traceRepo as string | undefined)
   // `||` not `??`: the action renders `pr` as "" on issue_comment events
   // (github.event.pull_request.number is empty), and '' is not nullish.
   const pr =
-    fixtureDir !== undefined || localBaseRef !== undefined || internalTarget !== undefined
+    fixtureDir !== undefined || localBaseRef !== undefined || preloadedReview !== undefined
       ? '0'
       : tracePr
   const token = baseToken
@@ -282,7 +266,7 @@ export async function cmdCodeReview(
         undefined,
         fixtureDir !== undefined
           ? 'fixture'
-          : localBaseRef !== undefined || internalTarget !== undefined
+          : localBaseRef !== undefined || preloadedReview !== undefined
             ? 'local'
             : 'github',
         internalLocalDetail !== undefined ? { localDetail: internalLocalDetail } : {},
@@ -304,7 +288,7 @@ export async function cmdCodeReview(
     return 0
   }
 
-  if (fixtureDir === undefined && localBaseRef === undefined && internalTarget === undefined) {
+  if (fixtureDir === undefined && localBaseRef === undefined && preloadedReview === undefined) {
     if (!repo || !pr) {
       return await skip(
         'missing repo/pr in trace; pass --base <ref> or set diffBase to review the local diff',
@@ -319,33 +303,15 @@ export async function cmdCodeReview(
     return await skip(`fixture: ${fixture.skipped}`)
   }
   const localExec = deps.exec ?? defaultExec
-  const localExcludeDirs = [liveDir, reportDir, ...(internal.extraExcludeDirs ?? [])]
-  if (internalTarget !== undefined) {
-    localReview =
-      internalTarget.kind === 'commit'
-        ? await loadLocalDiff(ctx.cwd, undefined, localExec, {
-            excludeDirs: localExcludeDirs,
-            scope: { kind: 'commit', parentSha: internalTarget.parentSha },
-            omitSensitiveNewFiles: internal.omitSensitiveNewFiles === true,
-          })
-        : internalTarget.kind === 'unborn'
-          ? await loadLocalDiff(ctx.cwd, undefined, localExec, {
-              excludeDirs: localExcludeDirs,
-              scope: { kind: 'unborn' },
-              omitSensitiveNewFiles: internal.omitSensitiveNewFiles === true,
-            })
-          : await loadLocalDiff(ctx.cwd, 'HEAD', localExec, {
-              excludeDirs: localExcludeDirs,
-              omitSensitiveNewFiles: internal.omitSensitiveNewFiles === true,
-            })
-  } else {
-    localReview =
-      localBaseRef !== undefined
+  const localExcludeDirs = [liveDir, reportDir]
+  localReview =
+    preloadedReview !== undefined
+      ? preloadedReview.result
+      : localBaseRef !== undefined
         ? await loadLocalDiff(ctx.cwd, localBaseRef, localExec, {
             excludeDirs: localExcludeDirs,
           })
         : undefined
-  }
   if (localReview !== undefined && 'error' in localReview) {
     usageError(
       ctx,

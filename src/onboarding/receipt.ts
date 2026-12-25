@@ -5,10 +5,11 @@ import { loadConfig, type Config } from '../config.js'
 import { defaultExec, type ExecFn } from '../detect.js'
 import { primaryReviewModel } from '../review-model.js'
 import { cmdCodeReview } from '../cli/code-review.js'
-import { loadLocalDiff, type CodeReviewReport } from '../cli/review-shared.js'
+import { loadLocalDiff, type CodeReviewReport, type PreloadedLocalReview } from '../cli/review-shared.js'
 import type { CliDeps, Ctx } from '../cli/shared.js'
 import { PLAIN } from '../ui/style.js'
 import { scrubbedExec, stripOpenRouterKey } from './subprocess.js'
+import { resolveTrust } from '../trust.js'
 
 export type ReceiptTarget =
   | { kind: 'commit'; parentSha: string; commitSha: string }
@@ -34,6 +35,13 @@ export type ReceiptResult =
       fix?: string
     }
 
+export function hasReviewCoverage(
+  report: Pick<CodeReviewReport, 'scope' | 'calls'>,
+): boolean {
+  const chunksReviewed = report.scope?.chunksReviewed
+  return chunksReviewed !== undefined ? chunksReviewed > 0 : report.calls.length > 0
+}
+
 export interface ReceiptOptions {
   cwd: string
   env: NodeJS.ProcessEnv
@@ -47,7 +55,7 @@ export interface ReceiptOptions {
 }
 
 export type ReceiptTargetSelection =
-  | { kind: 'target'; target: ReceiptTarget; label: string }
+  | { kind: 'target'; target: ReceiptTarget; label: string; review: PreloadedLocalReview }
   | { kind: 'skip'; reason: string }
   | { kind: 'error'; message: string }
 
@@ -79,7 +87,16 @@ export async function selectReceiptTarget(
     if (unborn.files.length === 0) {
       return { kind: 'skip', reason: 'unborn repository has no files to review' }
     }
-    return { kind: 'target', target: { kind: 'unborn' }, label: 'unborn working tree' }
+    return {
+      kind: 'target',
+      target: { kind: 'unborn' },
+      label: 'unborn working tree',
+      review: {
+        result: unborn,
+        baseLabel: 'unborn',
+        detail: 'local diff is bound to the unborn working tree, not a pushed head',
+      },
+    }
   }
   const headSha = head.stdout.trim()
   const parents = await exec('git', ['-C', cwd, 'rev-list', '--parents', '-n', '1', 'HEAD'], 30_000)
@@ -91,7 +108,7 @@ export async function selectReceiptTarget(
   if (parentSha !== undefined) {
     const commit = await loadLocalDiff(cwd, undefined, exec, {
       excludeDirs,
-      scope: { kind: 'commit', parentSha },
+      scope: { kind: 'commit', parentSha, commitSha: headSha },
       omitSensitiveNewFiles,
     })
     if ('error' in commit) return { kind: 'error', message: commit.error }
@@ -100,6 +117,11 @@ export async function selectReceiptTarget(
         kind: 'target',
         target: { kind: 'commit', parentSha, commitSha: headSha },
         label: `last commit ${headSha.slice(0, 8)}`,
+        review: {
+          result: commit,
+          baseLabel: 'HEAD^',
+          detail: 'local diff is bound to the last commit, not a pushed head',
+        },
       }
     }
   }
@@ -110,6 +132,7 @@ export async function selectReceiptTarget(
       kind: 'target',
       target: { kind: 'worktree', headSha },
       label: 'working tree changes',
+      review: { result: worktree, baseLabel: 'HEAD' },
     }
   }
   return {
@@ -130,7 +153,12 @@ export async function runReceipt(opts: ReceiptOptions): Promise<ReceiptResult> {
   const err = opts.err ?? opts.out
   let config: Config
   try {
-    config = opts.config ?? (await loadConfig(opts.cwd, { note: err, trust: 'trusted' }))
+    if (opts.config !== undefined) {
+      config = opts.config
+    } else {
+      const trust = await resolveTrust({ env: opts.env, note: err })
+      config = await loadConfig(opts.cwd, { note: err, trust: trust.trust })
+    }
   } catch (e) {
     return { kind: 'failed', message: `receipt config failed: ${(e as Error).message}` }
   }
@@ -146,7 +174,6 @@ export async function runReceipt(opts: ReceiptOptions): Promise<ReceiptResult> {
     return { kind: 'skipped', reason: selected.reason }
   }
 
-  const target = selected.target
   const model = primaryReviewModel(config, opts.env)
   opts.out(
     `Receipt target: ${selected.label} (${model}) - this is a billed review.`,
@@ -182,7 +209,7 @@ export async function runReceipt(opts: ReceiptOptions): Promise<ReceiptResult> {
       ['--report-dir', reportDir],
       ctx,
       deps,
-      { apiKey: opts.apiKey, localTarget: target, extraExcludeDirs: excludeDirs, omitSensitiveNewFiles: true },
+      { apiKey: opts.apiKey, preloadedLocalReview: selected.review },
     )
     const elapsedMs = Math.max(0, now() - started)
     if (exitCode !== 0) {
@@ -214,10 +241,10 @@ export async function runReceipt(opts: ReceiptOptions): Promise<ReceiptResult> {
       return { kind: 'skipped', reason: report.summary }
     }
     const calls = report.calls.length
-    if (report.budgetExceeded && calls === 0) {
-      const cause = 'the local review budget stopped the run before any model call completed'
+    if (report.budgetExceeded && !hasReviewCoverage(report)) {
+      const cause = 'the local review budget stopped the run before any code chunk was reviewed'
       const fix = 'raise the local code-review budget or wait for period caps to reset'
-      opts.out('receipt not produced: review stopped before any model call.')
+      opts.out('receipt not produced: review stopped before any code chunk was reviewed.')
       opts.out(`Cause: ${cause}`)
       opts.out(`Fix: ${fix}`)
       return { kind: 'failed', message: 'receipt not produced', cause, fix }

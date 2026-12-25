@@ -128,6 +128,7 @@ async function run(
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     isTTY: false,
+    isInteractive: false,
     env: { PATH: '/nonexistent', OPENROUTER_API_KEY: SECRET },
     exec: f.exec,
   })
@@ -337,11 +338,13 @@ describe('init --pr', () => {
     )
   })
 
-  it('github.com origin: gh calls get no GH_HOST override', async () => {
+  it('github.com origin: gh calls explicitly target github.com with GH_HOST', async () => {
     const r = await run(['--pr'], WORLD, await repoDir())
     expect(r.code).toBe(0)
-    for (const c of r.calls.filter((c) => c.cmd === 'gh')) {
-      expect(c.env?.GH_HOST).toBeUndefined()
+    const ghCalls = r.calls.filter((c) => c.cmd === 'gh')
+    expect(ghCalls.length).toBeGreaterThan(0)
+    for (const c of ghCalls) {
+      expect(c.env?.GH_HOST).toBe('github.com')
     }
   })
 
@@ -481,6 +484,51 @@ describe('renderPrBody', () => {
     expect(a).not.toMatch(/sk-or-/)
   })
 
+  it('renders rotation guidance only when this run wrote the secret', () => {
+    const written = renderPrBody({
+      repo: 'acme/widgets',
+      budgetUsd: 2,
+      paths: ['a.yml'],
+      onboarding: {
+        secretConfigured: true,
+        secretWritten: true,
+        keySource: 'minted',
+        expiresAt: EXPIRY,
+      },
+    })
+    expect(written).toContain('configured by the interactive')
+    expect(written).toContain(`Rotate the minted key before ${EXPIRY}`)
+
+    const existing = renderPrBody({
+      repo: 'acme/widgets',
+      budgetUsd: 2,
+      paths: ['a.yml'],
+      onboarding: {
+        secretConfigured: true,
+        secretWritten: false,
+        keySource: 'minted',
+        expiresAt: EXPIRY,
+      },
+    })
+    expect(existing).toContain('already configured; the interactive')
+    expect(existing).not.toContain('Rotate the')
+    expect(existing).not.toContain(EXPIRY)
+  })
+
+  it('omits secret metadata and rotation when the secret was not configured', () => {
+    const body = renderPrBody({
+      repo: 'acme/widgets',
+      budgetUsd: 2,
+      paths: ['a.yml'],
+      onboarding: { secretConfigured: false, keySource: 'minted', expiresAt: EXPIRY },
+    })
+    expect(body).toContain('### Before merging: add the secret')
+    expect(body).not.toContain('Rotate the')
+    expect(body).not.toContain(EXPIRY)
+    expect(body).not.toContain('configured by the interactive')
+  })
+})
+
 describe('init --pr interactive onboarding gate', () => {
   it('stops before any worktree, push, or PR mutation on hard preflight failure', async () => {
     const cwd = await interactiveRepo()
@@ -536,11 +584,23 @@ describe('init --pr interactive onboarding gate', () => {
     expect(r.out).toContain('post-merge settings may differ')
     const body = r.bodies[0] as string
     expect(body).toContain('configured by the interactive')
+    expect(body).toContain('Rotate the key before')
     expect(body).not.toContain('### Before merging: add the secret')
     const secretSet = r.calls.find((c) => c.cmd === 'gh' && c.args.includes('set')) as Call
     expect(secretSet.stdin).toBe(SHELL_KEY)
     expect(secretSet.baseEnv).not.toHaveProperty('OPENROUTER_API_KEY')
     expect(r.calls.every((c) => !('OPENROUTER_API_KEY' in (c.baseEnv ?? {})))).toBe(true)
+    const worktreeOrGh = r.calls.filter(
+      (c) =>
+        c.cmd === 'gh' ||
+        (c.cmd === 'git' &&
+          (c.args.includes('add') || c.args.includes('commit') || c.args.includes('push'))),
+    )
+    expect(worktreeOrGh.length).toBeGreaterThan(0)
+    for (const call of worktreeOrGh) {
+      expect(call.baseEnv).toBeDefined()
+    }
+    expect(r.calls.every((c) => !('OPENROUTER_API_KEY' in (c.env ?? {})))).toBe(true)
     expect(r.out).not.toContain(SHELL_KEY)
   })
 
@@ -596,7 +656,10 @@ describe('init --pr interactive onboarding gate', () => {
     )
     expect(r.code).toBe(0)
     expect(r.out).toContain('already exists and was left unchanged')
-    expect(r.bodies[0]).toContain('configured by the interactive')
+    expect(r.bodies[0]).toContain('already configured; the interactive')
+    expect(r.bodies[0]).toContain('left it unchanged')
+    expect(r.bodies[0]).not.toContain('configured by the interactive')
+    expect(r.bodies[0]).not.toContain('Rotate the')
     expect(r.bodies[0]).not.toContain('### Before merging: add the secret')
     expect(r.calls.some((c) => c.cmd === 'gh' && c.args.includes('set'))).toBe(false)
   })
@@ -643,6 +706,4 @@ describe('init --pr interactive onboarding gate', () => {
     expect(everything).not.toContain(SECRET)
     expect(r.calls.some((c) => c.cmd === 'gh' && c.args.includes('set'))).toBe(false)
   })
-})
-
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -20,6 +20,7 @@ interface World {
   inside?: boolean
   origin?: string
   ghAuth?: boolean
+  ghAuthHost?: string
   ghInstalled?: boolean
   secrets?: { name: string; updatedAt?: string }[]
   secretListFail?: boolean
@@ -50,6 +51,11 @@ function makeExec(world: World): { exec: ExecFn; calls: Call[] } {
       }
       const a = args.join(' ')
       if (a.startsWith('auth status')) {
+        const hostFlag = args.indexOf('--hostname')
+        const checkedHost = hostFlag >= 0 ? args[hostFlag + 1] : undefined
+        if (checkedHost !== undefined && world.ghAuthHost !== undefined && checkedHost !== world.ghAuthHost) {
+          return fail(1, 'not logged in to host')
+        }
         return world.ghAuth === false ? fail(1, 'not logged in') : ok()
       }
       if (a.startsWith('secret list')) {
@@ -177,6 +183,7 @@ describe('doctor', () => {
     )
     expect(r.code).toBe(0)
     expect(r.out).toContain('PASS Key validity')
+    expect(r.out).toContain('PASS Key summary')
     expect(r.out).toContain('WARN Account credit')
     expect(r.out).toContain('PASS Repository secret')
     expect(r.out).toContain('value cannot be validated')
@@ -188,6 +195,23 @@ describe('doctor', () => {
     expect((await readdir(cwd)).sort()).toEqual(before)
   })
 
+  it('scopes the gh auth check to the origin host', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'argus-doctor-'))
+    const matched = makeExec({ origin: 'git@ghe.example.com:acme/widgets.git', ghAuthHost: 'ghe.example.com' })
+    const ok = await runDoctor(cwd, {}, { execWorld: matched })
+    expect(ok.code).toBe(0)
+    expect(ok.out).toContain('PASS gh auth')
+    const auth = matched.calls.find((call) => call.cmd === 'gh' && call.args.includes('--hostname'))
+    expect(auth?.args).toEqual(['auth', 'status', '--hostname', 'ghe.example.com', '--active'])
+
+    const mismatched = makeExec({ origin: 'git@github.com:acme/widgets.git', ghAuthHost: 'ghe.example.com' })
+    const warn = await runDoctor(cwd, {}, { execWorld: mismatched })
+    expect(warn.code).toBe(0)
+    expect(warn.out).toContain('WARN gh auth')
+    expect(warn.out).toContain('gh is not authenticated')
+    expect(mismatched.calls.some((call) => call.cmd === 'gh' && call.args.includes('secret'))).toBe(false)
+  })
+
   it('hard preflight exits nonzero', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'argus-doctor-'))
     const r = await runDoctor(
@@ -197,6 +221,9 @@ describe('doctor', () => {
     )
     expect(r.code).toBe(1)
     expect(r.out).toContain('FAIL Key validity')
+    expect(r.out).not.toContain('PASS Key summary')
+    expect(r.out).toContain('WARN Key summary')
+    expect(r.out).toContain('unavailable because key metadata was not read')
     expect(r.out).toContain('1 fail(s)')
     expect(r.out).not.toContain(SENTINEL)
   })
@@ -238,6 +265,29 @@ describe('doctor', () => {
     expect(r.out).toContain('untrusted checkout; project TypeScript config was not executed')
     expect(existsSync(marker)).toBe(false)
     expect(r.err).toContain('ignored')
+  })
+
+  it('loads a trusted TypeScript config read-only without writing into the checkout', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'argus-doctor-readonly-'))
+    await writeFile(join(cwd, 'helper.js'), 'export const budget = 2\n', 'utf8')
+    await writeFile(
+      join(cwd, 'argus-reviewer.config.ts'),
+      "import { budget } from './helper.js'\nexport default { codeReviewBudgetUsd: budget }\n",
+      'utf8',
+    )
+    await chmod(join(cwd, 'helper.js'), 0o444)
+    await chmod(join(cwd, 'argus-reviewer.config.ts'), 0o444)
+    await chmod(cwd, 0o555)
+    try {
+      const r = await runDoctor(cwd, { ghInstalled: false, origin: undefined }, { env: {} })
+      expect(r.code).toBe(0)
+      expect(r.out).toContain('PASS Config')
+      expect(r.out).toContain('loaded trusted config')
+      expect(r.err).not.toContain('CONFIG_INVALID')
+      expect((await readdir(cwd)).sort()).toEqual(['argus-reviewer.config.ts', 'helper.js'])
+    } finally {
+      await chmod(cwd, 0o755)
+    }
   })
 
   it('warns on missing gh auth, absent secret, stale secret, and unreadable secret list', async () => {

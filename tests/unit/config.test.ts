@@ -1,4 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import ts from 'typescript'
+
+import { rewriteReadOnlySpecifiers } from '../../src/config-ts.js'
 
 import { DEFAULT_SANDBOX, resolveConfig } from '../../src/config.js'
 
@@ -123,5 +130,68 @@ describe('resolveConfig explore', () => {
   it('never self-enables on a mis-typed block', () => {
     const config = resolveConfig({ explore: 'yes' as never })
     expect(config.explore.enabled).toBe(false)
+  })
+})
+
+describe('rewriteReadOnlySpecifiers', () => {
+  it('resolves TS, directory index, JSON, bare packages, exports, and dynamic imports', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'argus-config-ts-'))
+    await writeFile(join(dir, 'helper.ts'), 'export const budget = 2\n')
+    await writeFile(join(dir, 'esm.mts'), 'export const m = 1\n')
+    await writeFile(join(dir, 'cjs.cts'), 'export const c = 1\n')
+    await mkdir(join(dir, 'sub'))
+    await writeFile(join(dir, 'sub/index.ts'), 'export const sub = 1\n')
+    await writeFile(join(dir, 'schema.json'), '{}')
+    await mkdir(join(dir, 'node_modules/fixture-pkg'), { recursive: true })
+    await writeFile(join(dir, 'node_modules/fixture-pkg/package.json'), '{"main":"index.js"}')
+    await writeFile(join(dir, 'node_modules/fixture-pkg/index.js'), 'module.exports = {}\n')
+    const configFile = join(dir, 'argus-reviewer.config.ts')
+    const code = [
+      "import { budget } from './helper.js'",
+      "import { m } from './esm.mts'",
+      "import { c } from './cjs.cts'",
+      "import { sub } from './sub'",
+      "import { sub as nested } from './sub/index'",
+      "import pkg from 'fixture-pkg'",
+      "import { readFile } from 'node:fs'",
+      "import 'file:///tmp/absolute.js'",
+      "export { budget } from './helper.js'",
+      "export * from './sub'",
+      "const dyn = await import('./sub/index')",
+      "const data = await import('./schema.json')",
+      "export default { budget, m, c, sub, nested, pkg, dyn, data, readFile }",
+      '',
+    ].join('\n')
+    const rewritten = await rewriteReadOnlySpecifiers(code, configFile, ts)
+    const helperUrl = pathToFileURL(join(dir, 'helper.ts')).href
+    const mtsUrl = pathToFileURL(join(dir, 'esm.mts')).href
+    const ctsUrl = pathToFileURL(join(dir, 'cjs.cts')).href
+    const indexUrl = pathToFileURL(join(dir, 'sub/index.ts')).href
+    const subUrl = pathToFileURL(join(dir, 'sub/index.ts')).href
+    const pkgUrl = pathToFileURL(join(dir, 'node_modules/fixture-pkg/index.js')).href
+    const jsonUrl = pathToFileURL(join(dir, 'schema.json')).href
+    expect(rewritten).toContain(JSON.stringify(helperUrl))
+    expect(rewritten).toContain(JSON.stringify(mtsUrl))
+    expect(rewritten).toContain(JSON.stringify(ctsUrl))
+    expect(rewritten).toContain(JSON.stringify(indexUrl))
+    expect(rewritten).toContain(JSON.stringify(subUrl))
+    expect(rewritten).toContain(JSON.stringify(pkgUrl))
+    expect(rewritten).toContain(JSON.stringify(jsonUrl))
+    expect(rewritten).toContain("'node:fs'")
+    expect(rewritten).toContain("'file:///tmp/absolute.js'")
+    expect(rewritten).not.toContain("'./helper.js'")
+    expect(rewritten).not.toContain("'./esm.mts'")
+    expect(rewritten).not.toContain("'./cjs.cts'")
+    expect(rewritten).not.toContain("'./sub'")
+    expect(rewritten).not.toContain("'./sub/index'")
+    expect(rewritten).not.toContain("'./schema.json'")
+    expect(code).toContain("'./helper.js'")
+  })
+
+  it('fails clearly when a relative config import is missing', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'argus-config-ts-'))
+    await expect(
+      rewriteReadOnlySpecifiers("import './missing.js'\n", join(dir, 'argus-reviewer.config.ts'), ts),
+    ).rejects.toThrow('config import not found: ./missing.js')
   })
 })

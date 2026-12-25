@@ -115,9 +115,14 @@ export function usageError(ctx: Ctx, context: string | undefined, message: strin
 export async function loadCliConfig(
   ctx: Ctx,
   trust: Parameters<typeof loadConfig>[1]['trust'],
+  opts?: { readOnly?: boolean },
 ): Promise<Config> {
   try {
-    return await loadConfig(ctx.cwd, { trust, note: ctx.err })
+    return await loadConfig(ctx.cwd, {
+      trust,
+      note: ctx.err,
+      ...(opts?.readOnly === true ? { readOnly: true } : {}),
+    })
   } catch (e) {
     throw new CliError('CONFIG_INVALID', (e as Error).message, { cause: e })
   }

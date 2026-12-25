@@ -251,9 +251,10 @@ describe('preflight', () => {
     })
     expect(unknown.hardFailure).toBe(true)
     expect(ids(unknown)).toContain('model:author/model:weird:fail')
+    expect(calls.filter((u) => u.startsWith(OPENROUTER_MODELS_URL))).toHaveLength(0)
   })
 
-  it('resolves :free and :batch variants through their base slug', async () => {
+  it('routes :free and :batch model variants through the OpenRouter endpoint contract', async () => {
     const calls: string[] = []
     const result = await runPreflight({
       config: config({
@@ -269,11 +270,53 @@ describe('preflight', () => {
     expect(result.hardFailure).toBe(false)
     const modelCalls = calls.filter((u) => u.startsWith(OPENROUTER_MODELS_URL))
     expect(modelCalls).toEqual([
-      `${OPENROUTER_MODELS_URL}/author/model/endpoints`,
+      `${OPENROUTER_MODELS_URL}/author/model:free/endpoints`,
       `${OPENROUTER_MODELS_URL}/author/model/endpoints`,
     ])
     expect(ids(result)).toContain('model:author/model:free:pass')
     expect(ids(result)).toContain('model:author/model:batch:pass')
+  })
+
+  it('preserves :nitro, :floor, :exacto, and :online suffixes in endpoint lookups', async () => {
+    const calls: string[] = []
+    const result = await runPreflight({
+      config: config({
+        code_model: 'author/model:nitro',
+        review: {
+          triage: 'route',
+          lowRiskModel: 'author/floor:floor',
+        },
+      }),
+      env: {
+        ARGUS_REVIEW_MODE: 'batch',
+        ARGUS_BATCH_MODEL: 'author/exacto:exacto',
+      },
+      cwd: tmpdir(),
+      apiKey: SENTINEL_KEY,
+      fetch: router({ calls }),
+      now: () => NOW,
+    })
+    const online = await runPreflight({
+      config: config({ code_model: 'author/model:online' }),
+      env: {},
+      cwd: tmpdir(),
+      apiKey: SENTINEL_KEY,
+      fetch: router({ calls }),
+      now: () => NOW,
+    })
+    expect(result.hardFailure).toBe(false)
+    expect(online.hardFailure).toBe(false)
+    const modelCalls = calls.filter((u) => u.startsWith(OPENROUTER_MODELS_URL))
+    expect(modelCalls).toEqual([
+      `${OPENROUTER_MODELS_URL}/author/model:nitro/endpoints`,
+      `${OPENROUTER_MODELS_URL}/author/floor:floor/endpoints`,
+      `${OPENROUTER_MODELS_URL}/author/exacto:exacto/endpoints`,
+      `${OPENROUTER_MODELS_URL}/author/model:online/endpoints`,
+    ])
+    expect(ids(result)).toContain('model:author/model:nitro:pass')
+    expect(ids(result)).toContain('model:author/floor:floor:pass')
+    expect(ids(result)).toContain('model:author/exacto:exacto:pass')
+    expect(ids(online)).toContain('model:author/model:online:pass')
   })
 
   it('checks ARGUS_CODE_MODEL and triage-routed lowRiskModel candidates', async () => {
