@@ -78,10 +78,10 @@ export interface CompareFilesResult {
     status: string | undefined;
     /** Commits in base..head as counted by the compare API. */
     totalCommits: number | undefined;
-    /** Changed files in base..head — same {filename, patch} shape as the pulls/files API. */
+    /** Changed files in base..head — same {filename, patch?} shape as the pulls/files API. */
     files: {
         filename: string;
-        patch: string;
+        patch?: string;
         previous_filename?: string;
     }[];
 }

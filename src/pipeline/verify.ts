@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { join, relative } from 'node:path'
 
 import { writeAtomicText } from '../fsutil.js'
+import { normalizeReviewOutcomeRecord } from '../report/health.js'
 import { renderReportHtml, REPORT_HTML } from '../report/html.js'
 
 import {
@@ -65,6 +66,7 @@ interface ReviewReport {
   tokens?: number
   visionCostUsd?: number
   headBinding?: HeadBinding
+  outcome?: unknown
 }
 
 interface FlowReport {
@@ -132,9 +134,10 @@ function laneEnd(lane: LaneManifest, at = new Date()): LaneManifest {
 
 function reportStatus(
   code: number,
-  report: { ok?: boolean; skipped?: boolean } | undefined,
+  report: { ok?: boolean; skipped?: boolean; outcome?: unknown } | undefined,
   inconclusive: boolean,
 ): 'passed' | 'failed' | 'skipped' | 'inconclusive' {
+  if (normalizeReviewOutcomeRecord(report?.outcome)?.outcome === 'did-not-run') return 'failed'
   if (report?.skipped === true) return 'skipped'
   if (inconclusive) return 'inconclusive'
   if (report?.ok === true && code === 0) return 'passed'

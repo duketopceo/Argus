@@ -6,6 +6,10 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 ## [Unreleased]
 
 ### Added
+- **Review health status** — `argus-reviewer/health` says whether Argus reviewed
+  this commit, separately from what it found. A missing key, a timeout or a
+  moved head is a failure, never a silent pass. `enabled: 'false'` turns
+  the reviewer off on purpose and reports that as skipped (#236).
 - **`init` splash** — after `argus-reviewer init` writes a new config and prints the
   checklist, a full-screen animated eye plays for three seconds, and small eyes
   wake for each environment check that passed. Any key skips it. It never plays in CI, a pipe, `--json`, without

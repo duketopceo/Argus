@@ -224,8 +224,8 @@ export interface CompareFilesResult {
   status: string | undefined
   /** Commits in base..head as counted by the compare API. */
   totalCommits: number | undefined
-  /** Changed files in base..head — same {filename, patch} shape as the pulls/files API. */
-  files: { filename: string; patch: string; previous_filename?: string }[]
+  /** Changed files in base..head — same {filename, patch?} shape as the pulls/files API. */
+  files: { filename: string; patch?: string; previous_filename?: string }[]
 }
 
 const MAX_COMPARE_FILE_PAGES = 10
@@ -266,10 +266,10 @@ export async function fetchCompare(
     }
     const batch = Array.isArray(data.files) ? data.files : []
     for (const f of batch) {
-      if (typeof f.filename !== 'string' || typeof f.patch !== 'string' || f.patch === '') continue
+      if (typeof f.filename !== 'string' || f.filename === '') continue
       files.push({
         filename: f.filename,
-        patch: f.patch,
+        ...(typeof f.patch === 'string' && f.patch.length > 0 ? { patch: f.patch } : {}),
         ...(typeof f.previous_filename === 'string'
           ? { previous_filename: f.previous_filename }
           : {}),

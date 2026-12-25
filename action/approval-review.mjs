@@ -24,7 +24,7 @@ import { join } from 'node:path'
 // sticky-comment module; this lane reuses it rather than keeping a third.
 import sticky from './sticky-comment.cjs'
 
-const { STATUS_GLYPH, VERDICT_STATUS, VERDICT_LABEL } = sticky
+const { STATUS_GLYPH, VERDICT_STATUS, VERDICT_LABEL, normalizeReviewOutcomeRecord } = sticky
 
 // GitHub host — github.com by default, GHE via the runner-provided env
 // (GITHUB_API_URL/GITHUB_SERVER_URL). `gh` needs GH_HOST to reach GHE.
@@ -53,6 +53,36 @@ export function reviewEventFor(verdict) {
   const v = String(verdict ?? '').trim().toLowerCase()
   if (v === 'skipped') return 'COMMENT'
   return APPROVING.has(v) ? 'APPROVE' : 'REQUEST_CHANGES'
+}
+
+/**
+ * Decide whether a report is completed evidence or only a diagnostic.
+ * A skipped or did-not-run report must never drive a formal review event.
+ */
+export function approvalReportStatus(codeReview) {
+  if (codeReview?.outcome !== undefined) {
+    const record = normalizeReviewOutcomeRecord(codeReview.outcome)
+    if (record === undefined) {
+      return { kind: 'invalid', message: 'the report carries an invalid structured outcome' }
+    }
+    if (record.outcome === 'did-not-run') {
+      return { kind: 'did-not-run', message: `the review did not run (${record.cause})` }
+    }
+    if (record.outcome === 'skipped-by-design') {
+      return {
+        kind: 'skipped',
+        message: `the review skipped by design (${record.reason})`,
+      }
+    }
+    if (codeReview?.skipped === true) {
+      return { kind: 'invalid', message: 'the report marks a completed review as skipped' }
+    }
+    return { kind: 'completed' }
+  }
+  if (codeReview?.skipped === true) {
+    return { kind: 'skipped', message: 'the report is a skip, not a completed review' }
+  }
+  return { kind: 'completed' }
 }
 
 /**
