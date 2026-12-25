@@ -10,7 +10,7 @@ import { Logger } from './log.js';
 export { defineConfig };
 export { DecisionClient, DecisionError, JEV_DEFAULT_MODEL, type DecisionAnswer, type DecisionClientOptions, type DecisionErrorKind, type DecisionQuestion, } from './vision/decisions.js';
 /**
- * Test-facing API (R13). Test files are plain TypeScript using a `td` object:
+ * Test-facing API. Test files are plain TypeScript using a `td` object:
  *
  *   test('landing', async (td) => {
  *     await td.find('the "See pricing" button').click()
@@ -115,7 +115,7 @@ export declare class TdSession {
     get fingerprintRecords(): FingerprintRecord[];
     /** Assertion entries in the cache's shape — persisted alongside steps. */
     get assertEntries(): CachedAssert[];
-    /** Persist the (possibly healed) fingerprints back to the cache (R4, R5). */
+    /** Persist the (possibly healed) fingerprints back to the cache. */
     save(): Promise<void>;
     private _record;
     private _locate;
@@ -155,5 +155,5 @@ export declare function bindSession(session: TdSession | undefined): void;
  * The CLI also exposes this as `globalThis.td` while importing test files.
  */
 export declare const td: Td;
-/** Render a recorded flow as a plain-TS test file (R13). */
+/** Render a recorded flow as a plain-TS test file. */
 export declare function renderTestFile(flowName: string, steps: FingerprintRecord[]): string;

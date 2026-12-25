@@ -1,0 +1,30 @@
+namespace eyeball
+
+test "turning the hue keeps greys grey and comes back round" {
+    let grey = turn_hue(Rgb { r: 90.0, g: 90.0, b: 90.0 }, 2.0)
+    assert std.f64.abs(grey.r - 90.0) < 0.01 && std.f64.abs(grey.g - 90.0) < 0.01 && std.f64.abs(grey.b - 90.0) < 0.01
+    let red = turn_hue(Rgb { r: 200.0, g: 50.0, b: 50.0 }, std.f64.TAU / 3.0)
+    assert std.f64.abs(red.g - 200.0) < 0.01 && std.f64.abs(red.r - 50.0) < 0.01
+}
+
+test "the tail and the word fill their grids with printable ASCII" {
+    for i in 0..4 {
+        let k = i.to_f64()
+        let s = Show { t: k, bloom: k, flow: k * 0.7, hue_to: k, age: k * 0.3 }
+        let grid = show(60, 17, 7.0, Mood { light_x: k - 1.5, light_y: -1.0, beam: 1.0, open: k / 3.0 }, s)
+        let letters = word(120, 34, Pair { open_a: k / 3.0, open_b: 1.0 }, s)
+        assert grid.len() == 1020 && letters.len() == 4080
+        for c in grid { assert c.ch >= ' ' && c.ch <= '~' }
+        for c in letters { assert c.ch >= ' ' && c.ch <= '~' }
+    }
+}
+
+test "new colours spread out from the click" {
+    let s = Show { hue_from: 1.0, hue_to: 2.0, click_x: 1.0, age: 0.2 }
+    assert hue_at(1.1, 0.0, s) == 2.0 && hue_at(-1.0, 0.0, s) == 1.0
+}
+
+test "the letters leave room for the two eyes" {
+    assert on_letter(-13.2, -10.0) && on_letter(-22.3, BOWL - PEN) && on_letter(22.3, BOWL - PEN)
+    assert !on_letter(-4.1, 0.0) && !on_letter(9.1, 0.0)
+}

@@ -1,5 +1,7 @@
 import { pathToFileURL } from 'node:url'
 
+import { rewriteReadOnlySpecifiers } from './config-ts.js'
+
 import { DEFAULT_REVIEW_EXCLUDE } from './review/scope.js'
 import { REVIEW_RULE_IDS } from './review/rules.js'
 import { isReviewProfile, type ReviewProfile } from './review/packs.js'
@@ -21,7 +23,7 @@ export interface Target {
 }
 
 /**
- * Sandbox probe lane (Phase B.2, KTD5): runs authored test probes against
+ * Sandbox probe lane: runs authored test probes against
  * `not_exercised` code-review findings inside a hardened Docker container.
  * Opt-in — `enabled` defaults to false. Fork PRs are gated by `allowForks`,
  * the `argus-probe` label, or a trusted author_association (see
@@ -57,7 +59,24 @@ export interface Sandbox {
 }
 
 /**
- * Exploratory lane (roadmap E2.U4): free runtime capture today
+ * Local CLI code-review provider. When `reviewProvider` is `'cli'`, code
+ * review runs an installed CLI instead of OpenRouter. Only trusted,
+ * non-public, non-fork runs may use it.
+ */
+export type ReviewProvider = 'openrouter' | 'cli'
+
+export type CliReviewPreset = 'claude-code' | 'codex' | 'custom'
+
+export interface CliReviewConfig {
+  preset: CliReviewPreset
+  /** Arbitrary command for preset 'custom', parsed without a shell. */
+  command: string | undefined
+  timeoutMs: number
+  maxOutputBytes: number
+}
+
+/**
+ * Exploratory lane: free runtime capture today
  * (console/pageerror/failed-request taps render as `observed` findings),
  * bounded act policy later. Opt-in — `enabled` defaults to false. On
  * untrusted checkouts the whole block is stripped by the config allowlist.
@@ -65,9 +84,9 @@ export interface Sandbox {
 export interface Explore {
   /** Master switch for capture + act. Default false. */
   enabled: boolean
-  /** Step cap for the exploratory act policy (U4b). Default 20. */
+  /** Step cap for the exploratory act policy. Default 20. */
   maxSteps: number
-  /** Model budget for the act policy (U4b). Unset = bounded by run budget. */
+  /** Model budget for the act policy. Unset = bounded by run budget. */
   budgetUsd: number | undefined
 }
 
@@ -99,7 +118,7 @@ export interface AppExpectation {
 }
 
 /**
- * `verify --app` lane (follow-through U3): a bounded natural-language task
+ * `verify --app` lane: a bounded natural-language task
  * run on the ExploreLoop substrate. Opt-in — the lane is selected by the
  * `--app` flag and this block supplies the task contract. Without `task`
  * and at least one `expected` marker the lane records `blocked`.
@@ -263,7 +282,7 @@ export interface Config {
    */
   flow: { healWriteback: 'off' | 'pr' }
   /**
-   * Sandbox probe lane for `code-review` (Phase B.2). Always populated after
+   * Sandbox probe lane for `code-review`. Always populated after
    * `resolveConfig` — `enabled: false` by default so the lane is opt-in.
    */
   sandbox: Sandbox
@@ -278,6 +297,13 @@ export interface Config {
    * rather than inventing one.
    */
   app: AppLane
+  /**
+   * Code-review provider. `openrouter` (default) bills OpenRouter; `cli`
+   * runs a trusted local command and never falls back to OpenRouter.
+   */
+  reviewProvider: ReviewProvider
+  /** Local CLI provider settings (always populated after resolveConfig). */
+  cliReview: CliReviewConfig
   /**
    * Code-review policy knobs. Always populated after `resolveConfig`.
    * `secretsThreshold`: confidence-model `noul` probability at/above which a
@@ -315,7 +341,7 @@ export interface Config {
    * ('security'|'perf'|'debloat' — see src/review/packs.ts). Unknown names
    * are dropped at config load. Default [] — no extra rubric.
    * `langPacks`: when true (default), each chunk also gets language rubrics
-   * auto-selected from its file extensions (competitive U10 / #154).
+   * auto-selected from its file extensions (#154).
    */
   review: {
     secretsThreshold: number
@@ -367,20 +393,20 @@ export interface Config {
      */
     requestTimeoutMs: number
     /**
-     * U6 — `{glob, rule}` entries resolved per chunk: a rule lands in a
+     * `{glob, rule}` entries resolved per chunk: a rule lands in a
      * chunk's prompt when its glob matches any file the chunk carries
      * (migrations get migration rules, UI gets a11y rules). Trusted-only
      * in effect — `review` is not on the untrusted-config allowlist.
      */
     instructions: { glob: string; rule: string }[]
     /**
-     * U8 — deterministic ruleset lane's enabled ids. A configured list
+     * Deterministic ruleset lane's enabled ids. A configured list
      * replaces the default (all registered rules); `[]` disables the lane
      * — including the secrets rule it now carries.
      */
     rules: string[]
     /**
-     * U2 — diff-scoped spec generation (`--generate-tests`, `@argus
+     * Diff-scoped spec generation (`--generate-tests`, `@argus
      * generate`). `enabled` is trusted-only in effect: `review` is not on
      * the untrusted-config allowlist and the lane hard-refuses fork PRs.
      * `maxSpecs` caps authored leafs (default 3); `budgetUsd` is the
@@ -393,7 +419,13 @@ export interface Config {
       budgetUsd: number | undefined
     }
     /**
-     * U9 — let the review model call read-only, index-gated repo-context
+     * Route docs-only and dependency-only PRs to a focused light review.
+     * Default true; source, workflow, config, policy, and mixed changes
+     * remain full reviews. Set false to disable. Trusted-only in effect.
+     */
+    lightRouting: boolean
+    /**
+     * Let the review model call read-only, index-gated repo-context
      * tools (`read_file`, `search_index`, `find_tests_for`) mid-review.
      * Default false — opt-in; needs a `argus.index.json` to gate reads
      * against and is trusted-only in effect (`review` is not on the
@@ -433,8 +465,9 @@ export function checkRequestTimeoutMs(v: unknown): string | undefined {
     : `requestTimeoutMs must be an integer from 1 to ${MAX_REQUEST_TIMEOUT_MS} (ms), got ${String(v)}`
 }
 
-export type ConfigInput = Partial<Omit<Config, 'provider' | 'sandbox' | 'review' | 'explore' | 'app'>> & {
+export type ConfigInput = Partial<Omit<Config, 'provider' | 'sandbox' | 'review' | 'explore' | 'app' | 'cliReview'>> & {
   provider?: Partial<ProviderRules>
+  cliReview?: Partial<CliReviewConfig>
   sandbox?: Partial<Sandbox>
   review?: Partial<Omit<Config['review'], 'generateTests'>> & {
     generateTests?: Partial<Config['review']['generateTests']>
@@ -537,6 +570,8 @@ const defaults: Config = {
   heal: 'local',
   flow: { healWriteback: 'off' },
   sandbox: { ...DEFAULT_SANDBOX },
+  reviewProvider: 'openrouter',
+  cliReview: { preset: 'claude-code', command: undefined, timeoutMs: 300_000, maxOutputBytes: 1_000_000 },
   explore: { ...DEFAULT_EXPLORE },
   app: { ...DEFAULT_APP },
   review: {
@@ -560,6 +595,7 @@ const defaults: Config = {
     batchModel: undefined,
     requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     generateTests: { enabled: false, maxSpecs: 3, budgetUsd: undefined },
+    lightRouting: true,
     repoTools: false,
   },
 }
@@ -615,6 +651,40 @@ export function resolveBlockSeverities(config: Config): string[] {
 }
 
 /**
+ * Effective review provider: operator env wins over checkout config.
+ * Invalid env values are ignored (and never silently enable CLI mode).
+ */
+export function resolveReviewProvider(
+  env: Record<string, string | undefined>,
+  config: Pick<Config, 'reviewProvider'>,
+): ReviewProvider {
+  const raw = env.ARGUS_REVIEW_PROVIDER?.trim().toLowerCase()
+  if (raw === 'cli') return 'cli'
+  if (raw === 'openrouter') return 'openrouter'
+  return config.reviewProvider
+}
+
+/** Apply operator env overrides for the local CLI provider. */
+export function applyCliReviewEnv(
+  env: Record<string, string | undefined>,
+  config: Pick<Config, 'cliReview'>,
+): void {
+  const preset = env.ARGUS_CLI_REVIEW_PRESET?.trim().toLowerCase()
+  if (preset === 'claude-code' || preset === 'codex' || preset === 'custom') {
+    config.cliReview.preset = preset
+  }
+  const command = env.ARGUS_CLI_REVIEW_COMMAND?.trim()
+  if (command !== undefined && command !== '') config.cliReview.command = command
+  const timeoutRaw = env.ARGUS_CLI_REVIEW_TIMEOUT_MS?.trim()
+  if (timeoutRaw !== undefined && /^\d+$/.test(timeoutRaw)) {
+    const timeoutMs = Number(timeoutRaw)
+    if (Number.isInteger(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= 3_600_000) {
+      config.cliReview.timeoutMs = timeoutMs
+    }
+  }
+}
+
+/**
  * Inline-comment cap: `ARGUS_MAX_COMMENTS` (the action's `max-comments`
  * input) wins when it parses as a non-negative integer — it's set by the
  * workflow author, so an untrusted PR config can't reach it (`review`
@@ -648,8 +718,19 @@ export function resolveNitsInline(
   return config.review.nitsInline
 }
 
+/** Whether docs/deps light routing is enabled (env wins when valid). */
+export function resolveLightRouting(
+  env: Record<string, string | undefined>,
+  config: Pick<Config, 'review'>,
+): boolean {
+  const raw = env.ARGUS_REVIEW_LIGHT_ROUTING?.trim().toLowerCase()
+  if (raw === '1' || raw === 'true') return true
+  if (raw === '0' || raw === 'false') return false
+  return config.review.lightRouting
+}
+
 /**
- * U6 — validate `review.instructions` entries. Throws naming the entry:
+ * Validate `review.instructions` entries. Throws naming the entry:
  * a mistyped glob that silently deadens a rule is worse than failing the
  * config load (same contract as `review.requestTimeoutMs`). Shared by the
  * ARGUS_REVIEW_INSTRUCTIONS env path, which catches and warns instead.
@@ -673,7 +754,7 @@ export function parseInstructions(
 }
 
 /**
- * U8 — validate `review.rules` ids against the registry. Unknown ids throw
+ * Validate `review.rules` ids against the registry. Unknown ids throw
  * naming the entry: a typo silently deadening a detection rule is worse
  * than failing the config load (same contract as `review.instructions`).
  */
@@ -736,6 +817,21 @@ export function resolveConfig(input: ConfigInput = {}): Config {
     typeof app.budgetUsd === 'number' && Number.isFinite(app.budgetUsd) && app.budgetUsd > 0
       ? app.budgetUsd
       : undefined
+  const reviewProvider: ReviewProvider = input.reviewProvider === 'cli' ? 'cli' : 'openrouter'
+  const rawCliReview =
+    typeof input.cliReview === 'object' && input.cliReview !== null ? input.cliReview : {}
+  const cliReview: CliReviewConfig = {
+    preset:
+      rawCliReview.preset === 'codex' || rawCliReview.preset === 'custom'
+        ? rawCliReview.preset
+        : 'claude-code',
+    command:
+      typeof rawCliReview.command === 'string' && rawCliReview.command.trim() !== ''
+        ? rawCliReview.command.trim()
+        : undefined,
+    timeoutMs: posInt(rawCliReview.timeoutMs, defaults.cliReview.timeoutMs),
+    maxOutputBytes: posInt(rawCliReview.maxOutputBytes, defaults.cliReview.maxOutputBytes),
+  }
   const rawReview = typeof input.review === 'object' && input.review !== null ? input.review : {}
   const review = { ...defaults.review, ...rawReview }
   // Thresholds must be probabilities — anything else (NaN, >1,
@@ -763,6 +859,7 @@ export function resolveConfig(input: ConfigInput = {}): Config {
   // else (mis-typed values included) keeps the default-true posture.
   review.requestChanges = review.requestChanges !== false
   review.nitsInline = review.nitsInline === true
+  review.lightRouting = review.lightRouting !== false
   review.repoTools = review.repoTools === true
   // Unknown profile names are rejected at config load — a typo silently
   // disabling a lens is worse than dropping it. Non-array input means the
@@ -788,7 +885,7 @@ export function resolveConfig(input: ConfigInput = {}): Config {
     const bad = checkRequestTimeoutMs(rawReview.requestTimeoutMs)
     if (bad !== undefined) throw new Error(`review.${bad}`)
   }
-  // U2 — generation bounds degrade like every other knob: enabled only on
+  // Generation bounds degrade like every other knob: enabled only on
   // a literal true, maxSpecs positive-int capped at the authoring-schema
   // ceiling (GEN_SCHEMA_MAX in src/probe/generate.ts), budgetUsd only a
   // positive finite share. `review` is not on the untrusted allowlist, so
@@ -809,6 +906,8 @@ export function resolveConfig(input: ConfigInput = {}): Config {
     ...defaults,
     ...input,
     provider,
+    reviewProvider,
+    cliReview,
     sandbox,
     explore,
     app,
@@ -896,6 +995,8 @@ export interface LoadConfigOpts {
   trust: Trust
   /** Human-readable note on security-relevant load decisions (e.g. ctx.err). */
   note?: (line: string) => void
+  /** Load TypeScript config without writing any file inside the checkout (doctor). */
+  readOnly?: boolean
 }
 
 /**
@@ -980,16 +1081,16 @@ export async function loadConfig(cwd: string, opts: LoadConfigOpts): Promise<Con
         // Always transpile .ts to a temp .mjs rather than importing natively:
         // Node's built-in type stripping resolves the module type from the
         // *consumer's* package.json, so a CommonJS consumer makes ESM config
-        // fail with 'Cannot use import statement'. The transpiled file is
-        // written next to the config (removed after import) so relative
-        // imports and node_modules resolution behave like the original file;
-        // the package self-import is rewritten to this module's own index so
-        // global/npx installs resolve it too.
+        // fail with 'Cannot use import statement'. Normally the transpiled
+        // file sits next to the config (removed after import) so relative
+        // imports and node_modules resolution behave like the original file.
+        // Doctor passes readOnly: write in os.tmpdir() instead and rewrite
+        // module specifiers to file URLs rooted at the config's directory.
         const ts = await import('typescript')
-        const { readFile, writeFile, rm } = await import('node:fs/promises')
+        const { mkdtemp, readFile, writeFile, rm } = await import('node:fs/promises')
         const { join, dirname } = await import('node:path')
         const source = await readFile(file, 'utf8')
-        const js = ts
+        let js = ts
           .transpileModule(source, {
             compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
           })
@@ -998,13 +1099,24 @@ export async function loadConfig(cwd: string, opts: LoadConfigOpts): Promise<Con
             // package.json exports '.' → dist/api.js (sibling of this file)
             JSON.stringify(new URL('./api.js', import.meta.url).href),
           )
-        const out = join(dirname(file), `.argus-config-${process.pid}-${Date.now()}.mjs`)
+        let out: string
+        let cleanup: () => Promise<void>
+        if (opts.readOnly === true) {
+          const { tmpdir } = await import('node:os')
+          const tempDir = await mkdtemp(join(tmpdir(), 'argus-config-'))
+          out = join(tempDir, 'config.mjs')
+          cleanup = () => rm(tempDir, { recursive: true, force: true })
+        } else {
+          out = join(dirname(file), `.argus-config-${process.pid}-${Date.now()}.mjs`)
+          cleanup = () => rm(out, { force: true })
+        }
         let mod: { default?: ConfigInput } & ConfigInput
         try {
+          if (opts.readOnly === true) js = await rewriteReadOnlySpecifiers(js, file, ts)
           await writeFile(out, js, 'utf8')
           mod = (await import(pathToFileURL(out).href)) as typeof mod
         } finally {
-          await rm(out, { force: true }).catch(() => undefined)
+          await cleanup().catch(() => undefined)
         }
         const exported = mod.default ?? mod
         return finish(exported as ConfigInput)
@@ -1020,8 +1132,8 @@ export async function loadConfig(cwd: string, opts: LoadConfigOpts): Promise<Con
 }
 
 /**
- * Provider slugs the harness recognizes for `provider.only/ignore/order`
- * (KTD4). Unknown slugs warn but do not fail — OpenRouter's catalog changes
+ * Provider slugs the harness recognizes for `provider.only/ignore/order`.
+ * Unknown slugs warn but do not fail — OpenRouter's catalog changes
  * faster than this list, so validation is fail-open by design.
  */
 export const KNOWN_PROVIDER_SLUGS: ReadonlySet<string> = new Set([

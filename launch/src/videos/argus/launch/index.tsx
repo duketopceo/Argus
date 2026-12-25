@@ -13,8 +13,7 @@ import {Fonts} from '../../../core/Fonts';
 import {color} from '../../../brands/argus/tokens';
 
 /**
- * 'The witness' — 40s X launch film per docs/design/research
- * craft-and-launch-research.md §B.5. Silent-first (Q11: CC0 foley only).
+ * 'The witness' — 40s X launch film. Silent-first: CC0 foley only.
  * All timings in frames @60.
  */
 export const ArgusLaunch: React.FC = () => {

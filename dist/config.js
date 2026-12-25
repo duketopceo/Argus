@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { rewriteReadOnlySpecifiers } from './config-ts.js';
 import { DEFAULT_REVIEW_EXCLUDE } from './review/scope.js';
 import { REVIEW_RULE_IDS } from './review/rules.js';
 import { isReviewProfile } from './review/packs.js';
@@ -112,6 +113,8 @@ const defaults = {
     heal: 'local',
     flow: { healWriteback: 'off' },
     sandbox: { ...DEFAULT_SANDBOX },
+    reviewProvider: 'openrouter',
+    cliReview: { preset: 'claude-code', command: undefined, timeoutMs: 300_000, maxOutputBytes: 1_000_000 },
     explore: { ...DEFAULT_EXPLORE },
     app: { ...DEFAULT_APP },
     review: {
@@ -135,6 +138,7 @@ const defaults = {
         batchModel: undefined,
         requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         generateTests: { enabled: false, maxSpecs: 3, budgetUsd: undefined },
+        lightRouting: true,
         repoTools: false,
     },
 };
@@ -188,6 +192,35 @@ export function resolveBlockSeverities(config) {
     return config.severity ?? ['bug'];
 }
 /**
+ * Effective review provider: operator env wins over checkout config.
+ * Invalid env values are ignored (and never silently enable CLI mode).
+ */
+export function resolveReviewProvider(env, config) {
+    const raw = env.ARGUS_REVIEW_PROVIDER?.trim().toLowerCase();
+    if (raw === 'cli')
+        return 'cli';
+    if (raw === 'openrouter')
+        return 'openrouter';
+    return config.reviewProvider;
+}
+/** Apply operator env overrides for the local CLI provider. */
+export function applyCliReviewEnv(env, config) {
+    const preset = env.ARGUS_CLI_REVIEW_PRESET?.trim().toLowerCase();
+    if (preset === 'claude-code' || preset === 'codex' || preset === 'custom') {
+        config.cliReview.preset = preset;
+    }
+    const command = env.ARGUS_CLI_REVIEW_COMMAND?.trim();
+    if (command !== undefined && command !== '')
+        config.cliReview.command = command;
+    const timeoutRaw = env.ARGUS_CLI_REVIEW_TIMEOUT_MS?.trim();
+    if (timeoutRaw !== undefined && /^\d+$/.test(timeoutRaw)) {
+        const timeoutMs = Number(timeoutRaw);
+        if (Number.isInteger(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= 3_600_000) {
+            config.cliReview.timeoutMs = timeoutMs;
+        }
+    }
+}
+/**
  * Inline-comment cap: `ARGUS_MAX_COMMENTS` (the action's `max-comments`
  * input) wins when it parses as a non-negative integer — it's set by the
  * workflow author, so an untrusted PR config can't reach it (`review`
@@ -215,8 +248,17 @@ export function resolveNitsInline(env, config) {
         return false;
     return config.review.nitsInline;
 }
+/** Whether docs/deps light routing is enabled (env wins when valid). */
+export function resolveLightRouting(env, config) {
+    const raw = env.ARGUS_REVIEW_LIGHT_ROUTING?.trim().toLowerCase();
+    if (raw === '1' || raw === 'true')
+        return true;
+    if (raw === '0' || raw === 'false')
+        return false;
+    return config.review.lightRouting;
+}
 /**
- * U6 — validate `review.instructions` entries. Throws naming the entry:
+ * Validate `review.instructions` entries. Throws naming the entry:
  * a mistyped glob that silently deadens a rule is worse than failing the
  * config load (same contract as `review.requestTimeoutMs`). Shared by the
  * ARGUS_REVIEW_INSTRUCTIONS env path, which catches and warns instead.
@@ -237,7 +279,7 @@ export function parseInstructions(raw) {
     });
 }
 /**
- * U8 — validate `review.rules` ids against the registry. Unknown ids throw
+ * Validate `review.rules` ids against the registry. Unknown ids throw
  * naming the entry: a typo silently deadening a detection rule is worse
  * than failing the config load (same contract as `review.instructions`).
  */
@@ -296,6 +338,18 @@ export function resolveConfig(input = {}) {
         typeof app.budgetUsd === 'number' && Number.isFinite(app.budgetUsd) && app.budgetUsd > 0
             ? app.budgetUsd
             : undefined;
+    const reviewProvider = input.reviewProvider === 'cli' ? 'cli' : 'openrouter';
+    const rawCliReview = typeof input.cliReview === 'object' && input.cliReview !== null ? input.cliReview : {};
+    const cliReview = {
+        preset: rawCliReview.preset === 'codex' || rawCliReview.preset === 'custom'
+            ? rawCliReview.preset
+            : 'claude-code',
+        command: typeof rawCliReview.command === 'string' && rawCliReview.command.trim() !== ''
+            ? rawCliReview.command.trim()
+            : undefined,
+        timeoutMs: posInt(rawCliReview.timeoutMs, defaults.cliReview.timeoutMs),
+        maxOutputBytes: posInt(rawCliReview.maxOutputBytes, defaults.cliReview.maxOutputBytes),
+    };
     const rawReview = typeof input.review === 'object' && input.review !== null ? input.review : {};
     const review = { ...defaults.review, ...rawReview };
     // Thresholds must be probabilities — anything else (NaN, >1,
@@ -323,6 +377,7 @@ export function resolveConfig(input = {}) {
     // else (mis-typed values included) keeps the default-true posture.
     review.requestChanges = review.requestChanges !== false;
     review.nitsInline = review.nitsInline === true;
+    review.lightRouting = review.lightRouting !== false;
     review.repoTools = review.repoTools === true;
     // Unknown profile names are rejected at config load — a typo silently
     // disabling a lens is worse than dropping it. Non-array input means the
@@ -349,7 +404,7 @@ export function resolveConfig(input = {}) {
         if (bad !== undefined)
             throw new Error(`review.${bad}`);
     }
-    // U2 — generation bounds degrade like every other knob: enabled only on
+    // Generation bounds degrade like every other knob: enabled only on
     // a literal true, maxSpecs positive-int capped at the authoring-schema
     // ceiling (GEN_SCHEMA_MAX in src/probe/generate.ts), budgetUsd only a
     // positive finite share. `review` is not on the untrusted allowlist, so
@@ -368,6 +423,8 @@ export function resolveConfig(input = {}) {
         ...defaults,
         ...input,
         provider,
+        reviewProvider,
+        cliReview,
         sandbox,
         explore,
         app,
@@ -522,30 +579,43 @@ export async function loadConfig(cwd, opts) {
                 // Always transpile .ts to a temp .mjs rather than importing natively:
                 // Node's built-in type stripping resolves the module type from the
                 // *consumer's* package.json, so a CommonJS consumer makes ESM config
-                // fail with 'Cannot use import statement'. The transpiled file is
-                // written next to the config (removed after import) so relative
-                // imports and node_modules resolution behave like the original file;
-                // the package self-import is rewritten to this module's own index so
-                // global/npx installs resolve it too.
+                // fail with 'Cannot use import statement'. Normally the transpiled
+                // file sits next to the config (removed after import) so relative
+                // imports and node_modules resolution behave like the original file.
+                // Doctor passes readOnly: write in os.tmpdir() instead and rewrite
+                // module specifiers to file URLs rooted at the config's directory.
                 const ts = await import('typescript');
-                const { readFile, writeFile, rm } = await import('node:fs/promises');
+                const { mkdtemp, readFile, writeFile, rm } = await import('node:fs/promises');
                 const { join, dirname } = await import('node:path');
                 const source = await readFile(file, 'utf8');
-                const js = ts
+                let js = ts
                     .transpileModule(source, {
                     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
                 })
                     .outputText.replace(/(['"])argus-reviewer-e2e\1/g, 
                 // package.json exports '.' → dist/api.js (sibling of this file)
                 JSON.stringify(new URL('./api.js', import.meta.url).href));
-                const out = join(dirname(file), `.argus-config-${process.pid}-${Date.now()}.mjs`);
+                let out;
+                let cleanup;
+                if (opts.readOnly === true) {
+                    const { tmpdir } = await import('node:os');
+                    const tempDir = await mkdtemp(join(tmpdir(), 'argus-config-'));
+                    out = join(tempDir, 'config.mjs');
+                    cleanup = () => rm(tempDir, { recursive: true, force: true });
+                }
+                else {
+                    out = join(dirname(file), `.argus-config-${process.pid}-${Date.now()}.mjs`);
+                    cleanup = () => rm(out, { force: true });
+                }
                 let mod;
                 try {
+                    if (opts.readOnly === true)
+                        js = await rewriteReadOnlySpecifiers(js, file, ts);
                     await writeFile(out, js, 'utf8');
                     mod = (await import(pathToFileURL(out).href));
                 }
                 finally {
-                    await rm(out, { force: true }).catch(() => undefined);
+                    await cleanup().catch(() => undefined);
                 }
                 const exported = mod.default ?? mod;
                 return finish(exported);
@@ -561,8 +631,8 @@ export async function loadConfig(cwd, opts) {
     return finish();
 }
 /**
- * Provider slugs the harness recognizes for `provider.only/ignore/order`
- * (KTD4). Unknown slugs warn but do not fail — OpenRouter's catalog changes
+ * Provider slugs the harness recognizes for `provider.only/ignore/order`.
+ * Unknown slugs warn but do not fail — OpenRouter's catalog changes
  * faster than this list, so validation is fail-open by design.
  */
 export const KNOWN_PROVIDER_SLUGS = new Set([

@@ -16,6 +16,13 @@ Publisher**:
 The `npm` GitHub environment has a required-reviewer rule, so each publish
 pauses for maintainer approval after the tag push.
 
+## Before you tag
+
+The npm package carries the action pin that is in `src/onboarding/scaffold.ts` at
+the tag. A new release therefore installs that earlier commit, not itself. Check
+that the pinned action works in a repository that uses it without the `cli` input;
+this repository's own workflow sets `cli`, so its green checks do not cover it.
+
 ## Cut a release
 
 ```bash

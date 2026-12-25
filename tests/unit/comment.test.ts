@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 
 import {
   conclusionFromReport,
+  manifestRow,
   renderCommentHead,
   renderManifestComment,
   renderMissingKeyComment,
   SENTINEL,
 } from '../../src/report/comment.js'
 import { RunReport } from '../../src/report/run.js'
+import { manifestToRunView } from '../../src/report/viewmodel.js'
 import { fixtureManifest } from '../fixtures/manifest.js'
 
 const meta = { version: '0.4.0', runUrl: 'https://github.com/run/1' }
@@ -40,6 +42,32 @@ describe('renderManifestComment', () => {
     )).toBe(true)
   })
 
+  it('renders a validated protocol diagnostic with base provenance', () => {
+    const manifest = fixtureManifest()
+    manifest.lanes.review.protocol = {
+      schemaVersion: 1,
+      sha256: 'a'.repeat(64),
+      baseStatus: 'loaded',
+      baseFile: 'REVIEW.md',
+      baseSha: 'b'.repeat(40),
+    }
+    const body = renderManifestComment(manifest, meta)
+    expect(body).toContain('- Protocol: aaaaaaaaaaaa (REVIEW.md @ bbbbbbbbbbbb)')
+  })
+
+  it('omits the protocol diagnostic when the hash is not canonical lowercase hex', () => {
+    const manifest = fixtureManifest()
+    manifest.lanes.review.protocol = {
+      schemaVersion: 1,
+      sha256: 'A'.repeat(64),
+      baseStatus: 'loaded',
+      baseFile: 'REVIEW.md',
+      baseSha: 'b'.repeat(40),
+    }
+    const body = renderManifestComment(manifest, meta)
+    expect(body).not.toContain('Protocol:')
+  })
+
   it('renders unselected lanes as skipped rows in canonical position', () => {
     const manifest = fixtureManifest()
     manifest.lanes.app.selected = false
@@ -61,6 +89,46 @@ describe('renderManifestComment', () => {
   it('omits the run link when there is none', () => {
     const body = renderManifestComment(fixtureManifest(), { version: '0.4.0' })
     expect(body).toContain('<sub>Argus 0.4.0 · self-hosted, BYOK</sub>')
+  })
+})
+
+describe('manifestRow review skip typing', () => {
+  it('shows a manifest-backed review lane as did-not-run when its outcome did not run', () => {
+    const lane = manifestToRunView(fixtureManifest()).lanes.find((l) => l.lane === 'review')!
+    const row = manifestRow(lane, {
+      ok: false,
+      skipped: true,
+      outcome: { outcome: 'did-not-run', cause: 'no reviewable lanes' },
+    })
+    expect(row.status).toBe('unavailable')
+    expect(row.statusLabel).toBe('◌ did not run')
+    expect(row.result).toBe('did not run · no reviewable lanes')
+    expect(row.proof).toBe('none')
+    expect(row.spend).toBe('')
+  })
+
+  it('shows a manifest-backed review lane as skipped by design only for skipped-by-design', () => {
+    const lane = manifestToRunView(fixtureManifest()).lanes.find((l) => l.lane === 'review')!
+    const row = manifestRow(lane, {
+      ok: false,
+      skipped: true,
+      outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+    })
+    expect(row.status).toBe('skipped')
+    expect(row.statusLabel).toBe('– skipped by design')
+    expect(row.result).toBe('skipped by design · empty diff')
+    expect(row.proof).toBeNull()
+  })
+
+  it('does not rewrite a non-review lane from a skipped review report', () => {
+    const lane = manifestToRunView(fixtureManifest()).lanes.find((l) => l.lane === 'flow')!
+    const row = manifestRow(lane, {
+      ok: false,
+      skipped: true,
+      outcome: { outcome: 'did-not-run', cause: 'runtime error' },
+    })
+    expect(row.status).toBe(lane.status)
+    expect(row.result).toBe(lane.reason ?? lane.summary ?? '')
   })
 })
 
@@ -116,10 +184,10 @@ describe('renderCommentHead', () => {
 })
 
 describe('renderMissingKeyComment', () => {
-  it('is a neutral skip with a copyable fix line', () => {
+  it('shows did-not-run with cause and a copyable fix line', () => {
     const body = renderMissingKeyComment(meta)
-    expect(body).toContain('### Argus: – skipped\n')
-    expect(body).toContain('neutral, not a failure')
+    expect(body).toContain('### Argus: ◌ did not run\n')
+    expect(body).toContain('**missing key:**')
     expect(body).toContain('`gh secret set OPENROUTER_API_KEY`')
   })
 })

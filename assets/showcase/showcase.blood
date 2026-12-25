@@ -1,0 +1,236 @@
+/// The eye in a peacock's tail, where Hera put the hundred eyes of Argus, and the word "blood"
+/// with eyes for its two o's.
+namespace eyeball
+
+const DEEP: Rgb = Rgb { r: 6.0, g: 14.0, b: 26.0 }
+const CORAL: Rgb = Rgb { r: 255.0, g: 96.0, b: 92.0 }
+/// Feathers around the tail, and the growth of each ring over the last, as a natural logarithm.
+const FEATHERS: f64 = 16.0
+const GROWTH: f64 = 0.322
+/// Half the height of the letters' bowls, and half the width of their strokes, in rows.
+const BOWL: f64 = 5.6
+const PEN: f64 = 1.45
+
+/// One moment of the show.
+@derive(Copy)
+pub struct Show {
+    pub t: f64 = 0.0
+    /// How far out the tail's eyes have opened, in eye half-widths.
+    pub bloom: f64 = 0.0
+    /// How many rings the tail has drifted outward.
+    pub flow: f64 = 0.0
+    /// Turns of colour before and after the latest click, in radians.
+    pub hue_from: f64 = 0.0
+    pub hue_to: f64 = 0.0
+    pub click_x: f64 = 0.0
+    pub click_y: f64 = 0.0
+    pub age: f64 = 100.0
+}
+
+/// The eyes in the word: how open each one is, and where each one looks.
+@derive(Copy)
+pub struct Pair {
+    pub open_a: f64 = 1.0
+    pub open_b: f64 = 1.0
+    pub x_a: f64 = 0.0
+    pub x_b: f64 = 0.0
+    pub y: f64 = 0.0
+}
+
+/// Turns a colour around the grey axis: greys stay as they are.
+pub fn turn_hue(c: Rgb, angle: f64) -> Rgb {
+    let cosine = std.f64.cos(angle)
+    let side = std.f64.sin(angle) / std.f64.sqrt(3.0)
+    let grey = (1.0 - cosine) * (c.r + c.g + c.b) / 3.0
+    Rgb {
+        r: std.f64.clamp(c.r * cosine + grey + side * (c.b - c.g), 0.0, 255.0),
+        g: std.f64.clamp(c.g * cosine + grey + side * (c.r - c.b), 0.0, 255.0),
+        b: std.f64.clamp(c.b * cosine + grey + side * (c.g - c.r), 0.0, 255.0),
+    }
+}
+
+priv fn turned(c: Cell, angle: f64) -> Cell { cell(c.ch, turn_hue(ink_of(c), angle), turn_hue(paper_of(c), angle)) }
+
+/// How far the new colours have spread from the click.
+priv fn front(s: Show) -> f64 { 3.4 * s.age }
+
+pub fn hue_at(u: f64, v: f64, s: Show) -> f64 {
+    if std.f64.hypot(u - s.click_x, v - s.click_y) < front(s) { s.hue_to } else { s.hue_from }
+}
+
+/// The bright edge of the spreading colours.
+priv fn crest(u: f64, v: f64, s: Show) -> f64 {
+    if s.age >= 2.0 { return 0.0 }
+    let away = (std.f64.hypot(u - s.click_x, v - s.click_y) - front(s)) / 0.10
+    0.8 * std.f64.exp(-away * away)
+}
+
+/// The tail: rings of feathers that grow outward, each with an eye that watches the light.
+pub fn plume(u: f64, v: f64, light_x: f64, light_y: f64, s: Show) -> Cell {
+    let x = u * 0.80
+    let y = v
+    let rho = std.f64.max(std.f64.hypot(x, y), 0.05)
+    let ring = std.f64.ln(rho) / GROWTH - s.flow
+    let k = std.f64.floor(ring)
+    let shift = if std.f64.rem_euclid(k, 2.0) < 0.5 { 0.0 } else { 0.5 }
+    let turn = std.f64.atan2(y, x) / std.f64.TAU * FEATHERS + shift
+    let feather = std.f64.floor(turn)
+    let angle = (feather + 0.5 - shift) / FEATHERS * std.f64.TAU
+    let size = std.f64.exp((k + 0.5 + s.flow) * GROWTH)
+    let middle_x = size * std.f64.cos(angle)
+    let middle_y = size * std.f64.sin(angle)
+    let dx = (x - middle_x) / (size * 0.155)
+    let dy = (y - middle_y) / (size * 0.155)
+    let d = std.f64.hypot(dx, dy)
+    let id = noise(std.f64.rem_euclid(feather, FEATHERS).to_u64(), (k + 500.0).to_u64(), 71)
+    let grown = std.f64.smoothstep(0.0, 0.45, s.bloom - size - 0.35 * id)
+    let nap = if std.f64.rem_euclid(s.t + id * 9.0, 2.6 + 2.0 * id) < 0.14 { 0.1 } else { 1.0 }
+    let open = grown * nap
+    let shine = 0.5 + 0.5 * std.f64.sin(ring * std.f64.TAU * 0.5 - s.t * 3.0 + feather)
+    if d < 1.0 {
+        if std.f64.abs(dy) > open {
+            let lid = mix(DEEP, EMERALD, 0.25 + 0.55 * grown)
+            return cell(if std.f64.abs(dy) < 0.3 { '-' } else { ' ' }, mix(lid, GOLD, 0.35), lid)
+        }
+        let to_x = light_x * 0.80 - middle_x
+        let to_y = light_y - middle_y
+        let reach = std.f64.max(std.f64.hypot(to_x, to_y), 0.2)
+        let p = std.f64.hypot(dx - 0.30 * to_x / reach, dy - 0.30 * to_y / reach)
+        if p < 0.30 { return cell(' ', PUPIL, PUPIL) }
+        if p < 0.58 { return cell('@', mix(TEAL, WHITE, 0.45), shade(TEAL, 0.85)) }
+        if d < 0.84 { return cell('*', WHITE, mix(BRONZE, GOLD, shine)) }
+        return cell('#', TEAL, EMERALD)
+    }
+    let glow = 0.18 + 0.62 * grown * (0.35 + 0.65 * shine)
+    let hue = mix(EMERALD, VIOLET, 0.5 + 0.5 * std.f64.sin(ring * 1.9))
+    let paper = mix(DEEP, hue, glow * 0.55)
+    let across = std.f64.abs(x) / rho
+    let ch: u8 = if across < 0.38 { '|' } else if across > 0.93 { '-' } else if x * y > 0.0 { '\\' } else { '/' }
+    cell(ch, mix(paper, TEAL, 0.25 + 0.5 * grown * shine), paper)
+}
+
+/// Whether a point is on the eye or its lids.
+priv fn on_face(u: f64, v: f64, scale: f64, mood: Mood) -> bool {
+    let tilted = v + 0.06 * u
+    std.f64.abs(u) <= 1.0 && tilted > upper_open(u) * 1.17 - 0.035 && tilted < lower(u, mood.smile) + 0.55 / scale
+}
+
+/// One point of the eye in its tail.
+priv fn show_scene(u: f64, v: f64, row: u64, col: u64, rows: u64, scale: f64, mood: Mood, s: Show) -> Cell {
+    let hue = hue_at(u, v, s)
+    let edge = crest(u, v, s)
+    if on_face(u, v, scale, mood) {
+        let c = scene(u, v, row, col, rows, scale, mood, s.t)
+        return lit(if on_eye(u, v, mood) { turned(c, hue) } else { c }, edge * 0.5)
+    }
+    // Skin glow keeps the feathers from touching the lids.
+    let far = std.f64.max(std.f64.hypot(u, v * 1.7) - 0.80, 0.0)
+    let shadow = std.f64.exp(-9.0 * far)
+    let c = turned(plume(u, v, mood.light_x, mood.light_y, s), hue)
+    let skin = shade(LID, 0.36)
+    let shaded = cell(if shadow > 0.45 { ' ' } else { c.ch }, mix(ink_of(c), skin, shadow), mix(paper_of(c), skin, shadow))
+    lit(shaded, std.f64.max(beam_at(u, v, mood) * 0.55, edge))
+}
+
+/// Draws the eye in its tail. `size` is half the eye's width in rows.
+pub fn show(cols: u64, rows: u64, size: f64, mood: Mood, s: Show) -> Vec<Cell> {
+    let grid: Vec<Cell> = Vec.with_capacity(cols * rows)
+    let mid_x = (cols - 1).to_f64() / 2.0
+    let mid_y = eye_middle(rows, size)
+    let offsets: [(f64, f64); 4] = [(-0.25, -0.38), (0.25, -0.12), (-0.25, 0.12), (0.25, 0.38)]
+    for row in 0..rows {
+        for col in 0..cols {
+            let sum = Rgb { r: 0.0, g: 0.0, b: 0.0 }
+            for o in offsets {
+                let p = paper_of(show_scene((col.to_f64() + o.0 - mid_x) / 2.0 / size, (row.to_f64() + o.1 - mid_y) / size, row, col, rows, size, mood, s))
+                sum = Rgb { r: sum.r + p.r, g: sum.g + p.g, b: sum.b + p.b }
+            }
+            let c = show_scene((col.to_f64() - mid_x) / 2.0 / size, (row.to_f64() - mid_y) / size, row, col, rows, size, mood, s)
+            grid.push(cell(c.ch, ink_of(c), shade(sum, 0.25)))
+        }
+    }
+    tear(mut grid, cols, rows, size, mood)
+    lashes(mut grid, cols, rows, mid_x, mid_y, size, mood)
+    grid
+}
+
+/// Whether a point, in rows from the middle of the word, is on the letters b, l or d.
+pub fn on_letter(x: f64, y: f64) -> bool {
+    let round_b = std.f64.abs(std.f64.hypot(x + 22.3, y) - (BOWL - PEN)) < PEN
+    let round_d = std.f64.abs(std.f64.hypot(x - 22.3, y) - (BOWL - PEN)) < PEN
+    let tall = y > -14.0 && y < BOWL
+    let stems = std.f64.abs(x + 22.3 + BOWL - PEN) < PEN || std.f64.abs(x + 13.2) < PEN || std.f64.abs(x - 22.3 - BOWL + PEN) < PEN
+    round_b || round_d || tall && stems
+}
+
+/// A round eye that stands for a letter o.
+priv fn round_eye(x: f64, y: f64, open: f64, look_x: f64, look_y: f64, row: u64, col: u64, s: Show) -> Cell {
+    let edge = open * std.f64.sqrt(std.f64.max(BOWL * BOWL - x * x, 0.0))
+    if std.f64.abs(y) > edge || open < 0.05 {
+        let paper = shade(LID, 0.62 + 0.03 * y)
+        return cell(if std.f64.abs(std.f64.abs(y) - edge) < 0.9 { '-' } else { ' ' }, LASH, paper)
+    }
+    let dx = x - look_x * 1.9
+    let dy = y - look_y * 1.9
+    if std.f64.hypot(dx + 1.2, dy + 1.2) < 0.95 { return cell(' ', WHITE, WHITE) }
+    let r = std.f64.hypot(dx, dy) / 3.7
+    if r <= 1.0 { return turned(iris_cell(r, std.f64.atan2(dy, dx), row, col, Mood {}, s.t), s.hue_to) }
+    let paper = shade(PEARL, 0.96 - 0.16 * std.f64.smoothstep(3.6, BOWL, std.f64.hypot(x, y)))
+    cell(' ', paper, paper)
+}
+
+priv fn word_scene(x: f64, y: f64, row: u64, col: u64, pair: Pair, s: Show) -> Cell {
+    if std.f64.hypot(x + 4.1, y) < BOWL { return round_eye(x + 4.1, y, pair.open_a, pair.x_a, pair.y, row, col, s) }
+    if std.f64.hypot(x - 9.1, y) < BOWL { return round_eye(x - 9.1, y, pair.open_b, pair.x_b, pair.y, row, col, s) }
+    if on_letter(x, y) {
+        let sheen = std.f64.exp(-std.f64.pow((x + 0.5 * y + 34.0 - 40.0 * s.age) / 4.0, 2.0))
+        let paint = mix(mix(GOLD, CORAL, (y + 14.0) / 20.0), WHITE, sheen)
+        let index = std.f64.floor(noise(row, col, 81) * 5.0).to_u64() + 4
+        return cell(RAMP.byte(index), mix(paint, WHITE, 0.35), shade(paint, 0.74))
+    }
+    let c = turned(plume(x / 15.0, y / 15.0, x / 15.0, y / 15.0 - 1.0, s), s.hue_to)
+    cell(c.ch, shade(ink_of(c), 0.20), shade(paper_of(c), 0.20))
+}
+
+/// Draws the word "blood".
+pub fn word(cols: u64, rows: u64, pair: Pair, s: Show) -> Vec<Cell> {
+    let grid: Vec<Cell> = Vec.with_capacity(cols * rows)
+    let mid_x = (cols - 1).to_f64() / 2.0
+    let mid_y = rows.to_f64() * 0.56
+    let offsets: [(f64, f64); 4] = [(-0.25, -0.38), (0.25, -0.12), (-0.25, 0.12), (0.25, 0.38)]
+    for row in 0..rows {
+        for col in 0..cols {
+            let sum = Rgb { r: 0.0, g: 0.0, b: 0.0 }
+            for o in offsets {
+                let p = paper_of(word_scene((col.to_f64() + o.0 - mid_x) / 2.0, row.to_f64() + o.1 - mid_y, row, col, pair, s))
+                sum = Rgb { r: sum.r + p.r, g: sum.g + p.g, b: sum.b + p.b }
+            }
+            let c = word_scene((col.to_f64() - mid_x) / 2.0, row.to_f64() - mid_y, row, col, pair, s)
+            grid.push(cell(c.ch, ink_of(c), shade(sum, 0.25)))
+        }
+    }
+    grid
+}
+
+/// Draws one moment for the video into `out`. `p` holds, in order: time, bloom, flow, the two
+/// hues, click x, y and age, lid opening, smile, light x and y, beam, wetness, seconds since the
+/// touch, then the word's two openings, two sideways looks and upward look, and 1 for the word.
+@export("eyeball_showcase")
+pub fn showcase(mut out: [Cell], p: [f64], cols: u32, rows: u32, size: f64) -> u32 {
+    if p.len != 21 || cols == 0 || rows < 3 || cols > 400 || rows > 200 || !(size >= 4.0) { return 0 }
+    let wide = cols.to_u64()
+    let high = rows.to_u64()
+    if out.len < wide * high || !(p[0] >= 0.0) { return 0 }
+    let s = Show { t: p[0], bloom: p[1], flow: p[2], hue_from: p[3], hue_to: p[4], click_x: p[5], click_y: p[6], age: p[7] }
+    let grid = if p[20] > 0.5 {
+        word(wide, high, Pair { open_a: p[15], open_b: p[16], x_a: p[17], x_b: p[18], y: p[19] }, s)
+    } else {
+        let gaze = gaze_at(p[10], p[11])
+        show(wide, high, size, Mood {
+            x: gaze.0, y: gaze.1, open: p[8], smile: p[9], light_x: p[10], light_y: p[11], beam: p[12],
+            water: p[13], wave_a: Wave { x: 0.05, y: 0.0, age: p[14], wet: true }, tear: p[14] - 0.35, tear_x: 0.05,
+        }, s)
+    }
+    for i in 0..grid.len() { out[i] = grid[i] }
+    grid.len().to_u32()
+}

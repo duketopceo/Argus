@@ -39,7 +39,7 @@ export type ExecFn = (
    * caller's allowlist, not ambient env. Without it the child inherits
    * process.env as before.
    */
-  opts?: { baseEnv?: Record<string, string> },
+  opts?: { baseEnv?: Record<string, string>; stdin?: string },
 ) => Promise<ExecResult>
 
 /** Grace between a timeout's SIGTERM and the escalation SIGKILL. */
@@ -81,6 +81,10 @@ export const defaultExec: ExecFn = (cmd, args, timeoutMs, env, opts) =>
         }
       },
     )
+    if (opts?.stdin !== undefined) {
+      child.stdin?.on('error', () => undefined)
+      child.stdin?.end(opts.stdin)
+    }
     let settled = false
     // execFile's timeout only delivers SIGTERM — a child that traps it (or a
     // descendant holding the stdio pipes open) would keep this promise
@@ -109,7 +113,7 @@ export type ProbeFn = (url: string, timeoutMs: number) => Promise<boolean>
 /**
  * The only environment keys an Agent Zero child process may inherit.
  * Provider keys, GitHub tokens, `ARGUS_*`, and npm auth variables never
- * propagate (R12) — the child is a remote agent harness, not an extension
+ * propagate — the child is a remote agent harness, not an extension
  * of this process's trust. Lives here (not in executor/a0.ts) because every
  * `a0` spawn — delegation, the lane's `--version` preflight, and init's
  * environment probe — must use it or the contract leaks.
@@ -212,6 +216,8 @@ export interface DetectOptions {
   exec?: ExecFn
   home?: string
   probe?: ProbeFn
+  /** Allowlisted child environment for the gh auth probe (onboarding paths). */
+  ghBaseEnv?: Record<string, string>
 }
 
 /** Read `AGENT_ZERO_HOST` (and friends) out of ~/.agent-zero/.env. */
@@ -279,7 +285,9 @@ export async function detectEnvironment(
     // Even the presence probe gets the allowlisted env — an `a0` binary is
     // third-party code and never sees provider/git secrets.
     exec('a0', ['--version'], 5_000, undefined, { baseEnv: buildA0ChildEnv(env) }),
-    exec('gh', ['auth', 'status'], 5_000),
+    opts.ghBaseEnv !== undefined
+      ? exec('gh', ['auth', 'status'], 5_000, undefined, { baseEnv: opts.ghBaseEnv })
+      : exec('gh', ['auth', 'status'], 5_000),
     playwrightBrowsers(home),
     resolveA0Host(env, opts),
   ])

@@ -5,9 +5,9 @@
 //   npm run demo:record -- run-cache-hit            # one tape
 //   npm run demo:record -- --seed                   # re-seed the flow cache first
 //
-// Each tape runs in a staged, clean environment (plan R27): HOME is a fresh
+// Each tape runs in a staged, clean environment: HOME is a fresh
 // temp dir, PATH holds only node, the argus-reviewer shim and /usr/bin, git
-// has a demo identity, and no OPENROUTER_API_KEY exists (R32: the script
+// has a demo identity, and no OPENROUTER_API_KEY exists (the script
 // refuses to start if one is set). The `run` and `verify` casts replay
 // fixtures/demo-cache/checkout.flow.json, a cache seeded with zero model
 // calls by scripts/demo-seed.mjs, so they cost $0.
@@ -31,7 +31,7 @@ const GIF_DIR = join(ROOT, 'docs/assets/demo')
 const MP4_DIR = join(ROOT, 'argus-reviewer-report/demo')
 const CLI = join(ROOT, 'dist/cli.js')
 const GIF_FPS = 12
-/** README budget per GIF (plan U17: 3 MB or less). */
+/** README budget per GIF (3 MB or less). */
 export const GIF_BUDGET_BYTES = 3 * 1024 * 1024
 
 function fail(msg) {

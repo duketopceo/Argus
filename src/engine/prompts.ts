@@ -7,7 +7,7 @@ export interface ProposedAction extends ActionPayload {
 }
 
 /**
- * Explore-lane action (U4b): the record/replay vocabulary plus `navigate`.
+ * Explore-lane action: the record/replay vocabulary plus `navigate`.
  * Kept separate from `ActionPayload` — explored actions are never
  * fingerprinted or replayed, so the flow-cache schema stays unchanged.
  */

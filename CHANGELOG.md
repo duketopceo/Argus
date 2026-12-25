@@ -5,7 +5,47 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-25
+
+First npm release under AGPL-3.0. It replaces 0.5.0, whose `init` writes a
+workflow that cannot start. Read "Changed" before you upgrade. Version 0.5.1 was
+prepared but never published.
+
 ### Added
+- **Guided setup** — in a terminal, `init` and `init --pr` check your OpenRouter
+  key and models, can create a key with a $5 limit and a 30-day expiry, ask
+  before saving the repository secret, and run a billed first review. In CI or
+  a pipe they still only write files. `argus-reviewer doctor` diagnoses a setup
+  without changing anything (#241).
+- **Review health status** — `argus-reviewer/health` says whether Argus reviewed
+  this commit, separately from what it found. A missing key, a timeout or a
+  moved head is a failure, never a silent pass. `enabled: 'false'` turns
+  the reviewer off on purpose and reports that as skipped. Workflows written by
+  `init` pin an earlier action, so they get this once the pin moves (#236).
+- **`init` splash** — after `argus-reviewer init` writes a new config and prints the
+  checklist, a full-screen animated eye plays for three seconds, and small eyes
+  wake for each environment check that passed. Any key skips it. It never plays in CI, a pipe, `--json`, without
+  color, or in a terminal that is under 60x20 or has fewer than 256 colors;
+  `--no-splash`, `ARGUS_NO_SPLASH=1` and `ARGUS_NO_SPINNER=1` turn it off. The
+  checklist and files are unchanged. Only cells that change are sent, so it
+  stays smooth over SSH. The whole picture, its motion and
+  its 256-color form are written in Blood and embedded as an import-free
+  WebAssembly module.
+- **Review policy in the repository** — a `REVIEW.md` in the root sets review
+  profiles, per-path rules and a rubric. Argus reads it only from the base
+  commit, so a pull request cannot loosen its own rules. The report records a
+  hash of the policy, and `argus-reviewer protocol show` prints it. Workflows
+  written by `init` pin an earlier action that ignores `REVIEW.md`, so they get
+  this once the pin moves (#238).
+- **Language review packs** — each review prompt gets extra rules for the
+  languages in the diff. On by default; `review.langPacks: false` or
+  `ARGUS_REVIEW_LANG_PACKS=0` turns them off (#204).
+- **Daily and monthly spend caps** — `budgetCaps` limits spend across all
+  repositories that share a host, using a shared spend journal (#201).
+- **Repository lookups during review** — opt-in `review.repoTools` lets the
+  review model read files and search the index (#203).
+- **GitHub Enterprise Server** — API calls, links and git access use the host
+  the runner reports, or `ARGUS_GITHUB_*` outside a runner (#202).
 - **Plan/spec-doc severity cap** — findings anchored in a plan, spec, RFC,
   ADR, brainstorm or design document (markdown under `plans/`, `specs/`,
   `rfcs/`, `adrs/`, `brainstorms/`, `proposals/`, or named `*-plan.md`,
@@ -56,12 +96,35 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
   (#181).
 
 ### Fixed
+- **New installs** — `init` pins an action commit that can install its own CLI.
+  Workflows written by npm 0.5.0 and earlier fail at "Prepare pinned Argus
+  runtime"; `docs/onboarding.md` has the one-line repair.
+- Container jobs whose user does not own the checkout can read its commit, so
+  the review is tied to the right head (#211).
 - Review prompt suppresses meta-diff cross-reference hallucinations (#184).
 - Action bootstraps the pinned ref with `npm ci --omit=dev`; `prepare`/`tsc`
   had broken installs (#179).
 
 ### Eval
 - Clean-PR silence metric and large-diff clean corpus rows (#180).
+
+### Changed
+- **Existing `REVIEW.md` files** — Argus now parses a `REVIEW.md` in the root. If
+  yours is ordinary prose or was written for another tool, the review stops with
+  `CONFIG_INVALID` before any model call. Rename the file, or put the text
+  under a `## Rubric` heading, change its other `##` headings to `###`, and keep
+  it under 20,000 characters. Merge that fix into the base branch first; open
+  pull requests may then need to merge or rebase to pick it up (#238).
+- **`verify` exit code** — a review that did not run now counts as failed, even
+  when the flow or app lane passes. This includes a pull request where every
+  changed file matches `review.exclude`, such as a lockfile-only change (#236).
+- **Playwright** — 1.63.0 to 1.66.1. If you use the flow or app lane, run
+  `npx playwright install chromium` after upgrading (#231).
+- **License** — changed from MIT to AGPL-3.0-only. Releases up to and including
+  v0.5.0 remain available under MIT.
+- **README** — starts with a one-command install. Reference detail moved to
+  `docs/quickstart.md`.
+- **Report and dashboard header** — show the still 24 px mark.
 
 ## [0.5.0] — 2026-10-07
 

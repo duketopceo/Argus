@@ -160,7 +160,7 @@ export class DecisionClient {
     /**
      * Ask typed questions about `state`. Throws a typed `DecisionError` on
      * any failure — callers catch and degrade to unadjudicated; a decision
-     * failure must never suppress findings (KTD6).
+     * failure must never suppress findings.
      */
     async decide(opts) {
         const model = opts.model ?? JEV_DEFAULT_MODEL;

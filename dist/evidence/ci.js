@@ -85,7 +85,7 @@ export async function ghWrite(method, url, token, ctx, body) {
 }
 /**
  * PR metadata for the evidence + probe lanes — the head SHA check-runs attach
- * to, plus the fork/association/label signals the sandbox fork gate (KTD5)
+ * to, plus the fork/association/label signals the sandbox fork gate
  * evaluates. One `/pulls/{pr}` request; undefined when the request fails.
  */
 export async function fetchPrMeta(repo, pr, token, ctx) {
@@ -137,7 +137,7 @@ async function fetchMergeBase(repo, base, head, token, ctx) {
 }
 const MAX_COMPARE_FILE_PAGES = 10;
 /**
- * `GET /compare/{base}...{head}` — U4 incremental review needs both the
+ * `GET /compare/{base}...{head}` — incremental review needs both the
  * ancestry verdict (`status`) and the per-file patches for the range.
  * `files` paginates like pulls/files; a page short of `per_page` ends the
  * walk. undefined means the compare itself failed (shallow clone, SHA not
@@ -157,11 +157,11 @@ export async function fetchCompare(repo, base, head, token, ctx) {
         }
         const batch = Array.isArray(data.files) ? data.files : [];
         for (const f of batch) {
-            if (typeof f.filename !== 'string' || typeof f.patch !== 'string' || f.patch === '')
+            if (typeof f.filename !== 'string' || f.filename === '')
                 continue;
             files.push({
                 filename: f.filename,
-                patch: f.patch,
+                ...(typeof f.patch === 'string' && f.patch.length > 0 ? { patch: f.patch } : {}),
                 ...(typeof f.previous_filename === 'string'
                     ? { previous_filename: f.previous_filename }
                     : {}),
@@ -174,20 +174,55 @@ export async function fetchCompare(repo, base, head, token, ctx) {
 }
 /** The commit-status context the action posts on every reviewed head. */
 const REVIEW_STATUS_CONTEXT = 'argus-reviewer';
+/** Repository visibility for the local-CLI trust gate. Undefined fails closed. */
+export async function fetchRepoVisibility(repo, token, ctx) {
+    const data = (await ghGet(`${apiBase(ctx)}/repos/${repo}`, token, ctx));
+    if (data === undefined || data === null)
+        return undefined;
+    if (data.private === true || data.visibility === 'internal')
+        return 'private';
+    if (data.private === false || data.visibility === 'public')
+        return 'public';
+    return undefined;
+}
 /**
  * Whether an Argus commit status exists on `sha` — the API-verifiable half
- * of the U4 baseline check. A stored SHA in a sticky comment is attacker-
+ * of the incremental baseline check. A stored SHA in a sticky comment is attacker-
  * editable, so it is honored only when the repo's own Argus run is on record
  * for that commit (writing a status needs `statuses: write`; a same-repo
  * author who can forge it can already push unreviewed commits).
  */
-export async function fetchReviewedStatus(repo, sha, token, ctx) {
+function statusProtocol(targetUrl) {
+    if (typeof targetUrl !== 'string')
+        return undefined;
+    const query = targetUrl.includes('?') ? targetUrl.slice(targetUrl.indexOf('?') + 1) : '';
+    for (const pair of query.split('&')) {
+        const [key, value] = pair.split('=');
+        if (key === 'protocol' && value !== undefined && /^[0-9a-f]{64}$/i.test(value)) {
+            return value.toLowerCase();
+        }
+    }
+    return undefined;
+}
+export async function fetchReviewedStatus(repo, sha, token, ctx, expectedProtocol) {
     const data = (await ghGet(`${apiBase(ctx)}/repos/${repo}/commits/${sha}/status`, token, ctx));
     if (data === undefined)
         return undefined;
     if (!Array.isArray(data.statuses))
         return false;
-    return data.statuses.some((s) => s?.context === REVIEW_STATUS_CONTEXT);
+    const matching = data.statuses.filter((s) => s?.context === REVIEW_STATUS_CONTEXT);
+    if (matching.length === 0)
+        return false;
+    const newest = matching.reduce((latest, current) => {
+        const latestAt = Date.parse(latest.created_at ?? '');
+        const currentAt = Date.parse(current.created_at ?? '');
+        if (Number.isNaN(latestAt) || Number.isNaN(currentAt))
+            return current;
+        return currentAt >= latestAt ? current : latest;
+    });
+    if (expectedProtocol === undefined)
+        return true;
+    return statusProtocol(newest.target_url) === expectedProtocol.toLowerCase();
 }
 /**
  * Newest `labeled` event for `argus-probe` on the PR's issue events feed.

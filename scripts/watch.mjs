@@ -59,7 +59,7 @@ async function refresh() {
   }
 }
 
-// --- non-TTY: one snapshot (R17) -------------------------------------------
+// --- non-TTY: one snapshot -------------------------------------------
 
 if (!out.isTTY) {
   await refresh()

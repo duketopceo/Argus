@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # capture.sh — produce the real captures the launch video needs.
-# VHS terminal tapes via the repo's staged, key-free demo env (R27/R32),
-# plus the U14 evidence report rendered from the mixed-four-lane fixture.
+# VHS terminal tapes via the repo's staged, key-free demo env,
+# plus the evidence report rendered from the mixed-four-lane fixture.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

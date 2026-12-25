@@ -1,0 +1,4 @@
+import { type CliDeps, type Ctx } from './shared.js';
+export declare const PROTOCOL_USAGE = "Usage: argus-reviewer protocol show [options]\n\n\nPrints the effective review protocol, its canonical SHA-256 hash, and the\nbase-commit provenance of REVIEW.md. Reads the base commit through git,\nnever the worktree or HEAD.\n\nOptions:\n  --base <ref>   Base ref to inspect (defaults to diffBase, ARGUS_DIFF_BASE,\n                 GITHUB_BASE_REF, origin/main, then main)\n  -h, --help     Show this help\n\nEnv overrides (ARGUS_REVIEW_PROFILES, ARGUS_REVIEW_LANG_PACKS,\nARGUS_REVIEW_INSTRUCTIONS) are applied before hashing.";
+/** `argus protocol show` — inspect the same effective protocol a review uses. */
+export declare function cmdProtocol(args: string[], ctx: Ctx, deps: CliDeps): Promise<number>;

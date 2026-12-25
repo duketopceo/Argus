@@ -60,13 +60,13 @@ export declare function routeModel(opts: {
     model: string;
     reason: string;
 };
-/** U9 ordering signal consumed by the probe lane. */
+/** Ordering signal consumed by the probe lane. */
 export interface TriageAreaSignal {
     area: TriageArea;
     confidence: number;
 }
 /**
- * U9 — the probe lane's advisory ordering signal. Present only when
+ * The probe lane's advisory ordering signal. Present only when
  * triage adjudicated a real area with its confidence attached; 'none'
  * is the null-area sentinel, not an ordering signal, and the
  * confidence floor itself is queue policy (MIN_AREA_CONFIDENCE).

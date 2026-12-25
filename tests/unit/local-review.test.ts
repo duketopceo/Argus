@@ -93,6 +93,75 @@ describe('loadLocalDiff', () => {
     expect(res.diff).toContain('+export const dirty = 1')
   })
 
+  it('pins a commit scope to the requested SHA even after HEAD moves', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'argus-local-'))
+    materializeRepo(dir, { 'src/a.ts': 'export const a = 1\n' }, { 'src/a.ts': 'export const a = 2\n' })
+    const rev = (ref: string): string =>
+      execFileSync('git', ['-C', dir, 'rev-parse', ref], { encoding: 'utf8' }).trim()
+    const baseSha = rev('main')
+    const headSha = rev('HEAD')
+    await writeFile(join(dir, 'src/a.ts'), 'export const a = 3\n')
+    execFileSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-am', 'later'])
+    const res = await loadLocalDiff(dir, undefined, undefined, {
+      scope: { kind: 'commit', parentSha: baseSha, commitSha: headSha },
+    })
+    expect('error' in res).toBe(false)
+    if ('error' in res) return
+    expect(res.meta.headSha).toBe(headSha)
+    expect(res.meta.baseSha).toBe(baseSha)
+    expect(res.files.map((f) => f.filename)).toEqual(['src/a.ts'])
+    expect(res.diff).toContain('+export const a = 2')
+    expect(res.diff).not.toContain('export const a = 3')
+  })
+
+  it('omits sensitive files and excluded dirs from a commit diff', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'argus-local-'))
+    materializeRepo(
+      dir,
+      { 'src/a.ts': 'export const a = 1\n' },
+      {
+        'src/ok.ts': 'export const ok = true\n',
+        'docs/skip.md': 'skip\n',
+        '.env': 'SECRET_SENTINEL=1\n',
+        'id_ed25519': 'PRIVATE_KEY_SENTINEL\n',
+        'certs/service.pfx': 'PFX_SENTINEL\n',
+        'auth.token': 'TOKEN_SENTINEL\n',
+        '.npmrc': '//registry/:_authToken=NPM_SENTINEL\n',
+        '.git-credentials': 'https://user:CRED_SENTINEL@example.com\n',
+        '.htpasswd': 'user:HASH_SENTINEL\n',
+      },
+    )
+    const rev = (ref: string): string =>
+      execFileSync('git', ['-C', dir, 'rev-parse', ref], { encoding: 'utf8' }).trim()
+    const res = await loadLocalDiff(dir, undefined, undefined, {
+      scope: { kind: 'commit', parentSha: rev('main'), commitSha: rev('HEAD') },
+      excludeDirs: [join(dir, 'docs')],
+      omitSensitiveNewFiles: true,
+    })
+    expect('error' in res).toBe(false)
+    if ('error' in res) return
+    expect(res.files.map((f) => f.filename)).toEqual(['src/ok.ts'])
+    expect(res.diff).not.toMatch(/SENTINEL/)
+  })
+
+  it('omits sensitive untracked files and excluded dirs from a worktree diff', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'argus-local-'))
+    materializeRepo(dir, { 'src/a.ts': 'x\n' }, { 'src/a.ts': 'y\n' })
+    await writeFile(join(dir, '.env'), 'SECRET_SENTINEL=1\n')
+    await writeFile(join(dir, 'src/dirty.ts'), 'export const dirty = 1\n')
+    execFileSync('mkdir', ['-p', join(dir, 'cache')])
+    await writeFile(join(dir, 'cache/temp.ts'), 'export const temp = 1\n')
+    const res = await loadLocalDiff(dir, 'main', undefined, {
+      excludeDirs: [join(dir, 'cache')],
+      omitSensitiveNewFiles: true,
+    })
+    expect('error' in res).toBe(false)
+    if ('error' in res) return
+    expect(res.files.map((f) => f.filename).sort()).toEqual(['src/a.ts', 'src/dirty.ts'])
+    expect(res.diff).not.toContain('SECRET_SENTINEL')
+    expect(res.diff).not.toContain('cache/temp.ts')
+  })
+
   it('returns a clean error when the base ref does not resolve', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'argus-local-'))
     materializeRepo(dir, { 'a.ts': 'x\n' }, { 'a.ts': 'y\n' })

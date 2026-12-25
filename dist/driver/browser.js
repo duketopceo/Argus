@@ -11,7 +11,7 @@ const DEFAULT_VIEWPORT = { width: 1280, height: 720 };
 const DEFAULT_QUALITY = 70;
 /**
  * One Playwright context per run. Viewport and deviceScaleFactor are pinned so
- * vision-model pixel coordinates map 1:1 to viewport pixels (KTD2).
+ * vision-model pixel coordinates map 1:1 to viewport pixels.
  */
 export class BrowserDriver {
     browser;
@@ -79,7 +79,7 @@ export class BrowserDriver {
         }
     }
     /**
-     * Exploratory capture taps (U4a). Noise controls are applied at collection:
+     * Exploratory capture taps. Noise controls are applied at collection:
      * identical signatures collapse into one capture with a repeat count,
      * request-failed events drop third-party origins (analytics/tag beacons
      * failing is noise, not signal), and distinct signatures are capped.

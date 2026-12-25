@@ -6,8 +6,28 @@ branding:
   color: blue
 inputs:
   openrouter-api-key:
-    description: OpenRouter API key (BYOK). All vision calls are billed through this key.
-    required: true
+    description: OpenRouter API key (BYOK). Required for the default OpenRouter provider; optional with review-provider cli.
+    required: false
+  review-provider:
+    description: Review provider. openrouter (default) or cli for a local command on a trusted self-hosted runner; CLI is private, same-repository pull requests only.
+    default: openrouter
+    required: false
+  cli-review-preset:
+    description: Local CLI preset (claude-code, codex, or custom). Used only when review-provider is cli.
+    default: claude-code
+    required: false
+  cli-review-command:
+    description: Optional executable plus arguments overriding the CLI preset. Shell operators are rejected.
+    default: ''
+    required: false
+  cli-review-timeout-ms:
+    description: Timeout per local CLI review call in milliseconds (1000 to 3600000).
+    default: ''
+    required: false
+  review-light-routing:
+    description: "Route docs-only and dependency-only pull requests through the light review prompt ('true' by default). Set 'false' to review every diff with the full prompt."
+    default: ''
+    required: false
   argus-version:
     description: Optional pinned argus-reviewer-e2e npm version. Empty installs the CLI package from this action ref with lifecycle scripts disabled.
     default: ''
@@ -47,7 +67,7 @@ inputs:
     default: argus-reviewer-report
     required: false
   sandbox:
-    description: "Enable the B.2 probe lane: authored test probes for unexercised findings run in a hardened Docker container (no network, no secrets, read-only fs). Enable-only: 'false' does not override a config-enabled lane. Requires Docker on the runner; forced off on pull_request_target."
+    description: "Enable the probe lane: authored test probes for unexercised findings run in a hardened Docker container (no network, no secrets, read-only fs). Enable-only: 'false' does not override a config-enabled lane. Requires Docker on the runner; forced off on pull_request_target."
     default: 'false'
     required: false
   max-comments:
@@ -59,23 +79,30 @@ inputs:
     default: ''
     required: false
   code-model:
-    description: Optional OpenRouter model slug for code review (e.g. openai/gpt-5-mini). Wins over the checkout's config code_model, including on pull_request events, where PR config never executes.
+    description: Optional OpenRouter model slug for code review (e.g. openai/gpt-5-mini). Wins over the checkout's config code_model, including on fork pull requests, where PR config never executes.
     default: ''
     required: false
   review-profiles:
-    description: "Optional comma-separated review lenses appended to the review prompt: security, perf, debloat (e.g. 'security,perf'). Wins over the checkout's config review.profiles."
+    description: "Optional comma-separated review lenses appended to the review prompt: security, perf, debloat (e.g. 'security,perf'). Wins over base REVIEW.md profiles and the checkout's config review.profiles."
     default: ''
     required: false
   review-instructions:
-    description: 'Optional JSON array of {"glob", "rule"} per-path review rules resolved per chunk (e.g. [{"glob":"db/**","rule":"Check migration reversibility"}]). Wins over the checkout''s config review.instructions.'
+    description: 'Optional JSON array of {"glob", "rule"} per-path review rules resolved per chunk (e.g. [{"glob":"db/**","rule":"Check migration reversibility"}]). Wins over base REVIEW.md rules and the checkout''s config review.instructions.'
     default: ''
     required: false
   install-consumer-dependencies:
     description: Explicitly install the consumer project's dependencies for a trusted runtime lane. Disabled by default so code review never runs PR-controlled lifecycle scripts beside secrets.
     default: 'false'
     required: false
+  enabled:
+    description: Set to 'false' to turn off every review-producing step while still running the post step, which publishes skipped-by-design health and leaves findings unset. Distinct from `run`, which only selects the browser-flow lane while code review keeps running.
+    default: 'true'
+    required: false
   run:
-    description: Run the browser-flow lane (`argus-reviewer run`). Disabled by default for public code-review-only repositories. Requires an explicit target and a trusted runtime path.
+    description: >-
+      Run the browser-flow lane (`argus-reviewer run`). Disabled by default for
+      public code-review-only repositories. Requires an explicit target and a
+      trusted runtime path. Distinct from `enabled`; `run: false` still runs code review.
     default: 'false'
     required: false
   heal-writeback:
@@ -193,6 +220,7 @@ runs:
 
     - name: Prepare pinned Argus runtime
       id: bootstrap
+      if: inputs.enabled != 'false'
       shell: bash
       env:
         ARGUS_ACTION_PATH: ${{ github.action_path }}
@@ -208,16 +236,38 @@ runs:
         ARGUS_CODE_MODEL: ${{ inputs.code-model }}
         ARGUS_REVIEW_PROFILES: ${{ inputs.review-profiles }}
         ARGUS_REVIEW_INSTRUCTIONS: ${{ inputs.review-instructions }}
+        ARGUS_REVIEW_PROVIDER: ${{ inputs.review-provider }}
+        ARGUS_CLI_REVIEW_PRESET: ${{ inputs.cli-review-preset }}
+        ARGUS_CLI_REVIEW_COMMAND: ${{ inputs.cli-review-command }}
+        ARGUS_CLI_REVIEW_TIMEOUT_MS: ${{ inputs.cli-review-timeout-ms }}
+        ARGUS_REVIEW_LIGHT_ROUTING: ${{ inputs.review-light-routing }}
       run: node "$ARGUS_ACTION_PATH/bootstrap.mjs"
+
+    - name: Mark review health pending
+      if: github.event_name == 'pull_request'
+      uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+      env:
+        ARGUS_ACTION_PATH: ${{ github.action_path }}
+      with:
+        github-token: ${{ github.token }}
+        script: |
+          const path = require('path');
+          const actionPath = process.env.ARGUS_ACTION_PATH;
+          const { markHealthPending } = require(path.join(actionPath, 'sticky-comment.cjs'));
+          return await markHealthPending({ github, context, core });
 
     - name: Reject executable lanes on untrusted pull requests
       if: >-
-        inputs.run != 'false' || inputs.app == 'true' || inputs.a0 == 'true'
-        || inputs.install-consumer-dependencies == 'true'
+        inputs.enabled != 'false' && (
+          inputs.run != 'false' || inputs.app == 'true' || inputs.a0 == 'true'
+          || inputs.install-consumer-dependencies == 'true'
+          || inputs.review-provider == 'cli'
+        )
       shell: bash
       env:
         EVENT_NAME: ${{ github.event_name }}
         HEAD_FORK: ${{ github.event.pull_request.head.repo.fork }}
+        REVIEW_PROVIDER: ${{ inputs.review-provider }}
       run: |
         # Each refusal says what happened and what to do, in the log and in
         # the job summary, because no PR comment is posted on this path.
@@ -234,6 +284,14 @@ runs:
           exit 1
         }
         REVIEW_ONLY="set run: 'false' and leave app, a0 and install-consumer-dependencies off; the code review lane still runs."
+        if [ "$REVIEW_PROVIDER" = "cli" ] && [ "$EVENT_NAME" = "pull_request_target" ]; then
+          refuse "local CLI review does not run on pull_request_target, which carries write credentials beside PR code." \
+            "use the pull_request event on a private same-repository PR, or set review-provider: openrouter"
+        fi
+        if [ "$REVIEW_PROVIDER" = "cli" ] && [ "$EVENT_NAME" = "pull_request" ] && [ "$HEAD_FORK" != "false" ]; then
+          refuse "local CLI review executes a local command and is limited to trusted same-repository private runs." \
+            "run on a private same-repository PR, or set review-provider: openrouter"
+        fi
         if [ "$EVENT_NAME" = "pull_request_target" ]; then
           refuse "Argus runtime lanes do not run on pull_request_target, which carries write credentials beside PR code." \
             "use the pull_request event for runtime lanes, or $REVIEW_ONLY"
@@ -263,13 +321,17 @@ runs:
         fi
 
     - name: Install consumer dependencies for explicit runtime lanes
-      if: inputs.install-consumer-dependencies == 'true'
+      if: inputs.enabled != 'false' && inputs.install-consumer-dependencies == 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory || '.' }}
       run: npm ci
 
     - name: Install Playwright browser for explicit runtime lanes
-      if: inputs.run != 'false' || inputs.app == 'true' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'record'))
+      if: >-
+        inputs.enabled != 'false' && (
+          inputs.run != 'false' || inputs.app == 'true' ||
+          (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'record'))
+        )
       shell: bash
       working-directory: ${{ inputs.working-directory || '.' }}
       env:
@@ -278,7 +340,7 @@ runs:
         npx playwright install --with-deps "$ARGUS_BROWSER" || npx playwright install "$ARGUS_BROWSER"
 
     - name: Build repo index
-      if: inputs.index == 'true'
+      if: inputs.enabled != 'false' && inputs.index == 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory || '.' }}
       env:
@@ -293,7 +355,7 @@ runs:
       # checks out the base ref and `mention` dispatches whitelisted
       # commands (review/record/persist/help). Results still land in the
       # report dir for the sticky post step below.
-      if: github.event_name == 'issue_comment'
+      if: inputs.enabled != 'false' && github.event_name == 'issue_comment'
       id: mention
       shell: bash
       working-directory: ${{ inputs.working-directory || '.' }}
@@ -310,6 +372,11 @@ runs:
         ARGUS_CODE_MODEL: ${{ inputs.code-model }}
         ARGUS_REVIEW_PROFILES: ${{ inputs.review-profiles }}
         ARGUS_REVIEW_INSTRUCTIONS: ${{ inputs.review-instructions }}
+        ARGUS_REVIEW_PROVIDER: ${{ inputs.review-provider }}
+        ARGUS_CLI_REVIEW_PRESET: ${{ inputs.cli-review-preset }}
+        ARGUS_CLI_REVIEW_COMMAND: ${{ inputs.cli-review-command }}
+        ARGUS_CLI_REVIEW_TIMEOUT_MS: ${{ inputs.cli-review-timeout-ms }}
+        ARGUS_REVIEW_LIGHT_ROUTING: ${{ inputs.review-light-routing }}
         ARGUS_DEBUG: '1'
         ARGUS_REVIEWER_TRACE: >-
           {"repo":"${{ github.repository }}",
@@ -321,7 +388,7 @@ runs:
       run: node "$ARGUS_ACTION_PATH/cli.mjs" mention --report-dir "$ARGUS_REPORT_DIR"
 
     - name: Run selected Argus lanes
-      if: github.event_name != 'issue_comment'
+      if: inputs.enabled != 'false' && github.event_name != 'issue_comment'
       id: verify
       shell: bash
       working-directory: ${{ inputs.working-directory || '.' }}
@@ -350,6 +417,11 @@ runs:
         ARGUS_CODE_MODEL: ${{ inputs.code-model }}
         ARGUS_REVIEW_PROFILES: ${{ inputs.review-profiles }}
         ARGUS_REVIEW_INSTRUCTIONS: ${{ inputs.review-instructions }}
+        ARGUS_REVIEW_PROVIDER: ${{ inputs.review-provider }}
+        ARGUS_CLI_REVIEW_PRESET: ${{ inputs.cli-review-preset }}
+        ARGUS_CLI_REVIEW_COMMAND: ${{ inputs.cli-review-command }}
+        ARGUS_CLI_REVIEW_TIMEOUT_MS: ${{ inputs.cli-review-timeout-ms }}
+        ARGUS_REVIEW_LIGHT_ROUTING: ${{ inputs.review-light-routing }}
         ARGUS_HEAL_WRITEBACK: ${{ inputs.heal-writeback }}
         ARGUS_REVIEWER_TRACE: >-
           {"repo":"${{ github.repository }}",
@@ -370,6 +442,8 @@ runs:
         VISION_E2E_WORKING_DIR: ${{ inputs.working-directory }}
         ARGUS_REPORT_DIR: ${{ inputs.report-dir }}
         ARGUS_RUN_DISABLED: ${{ inputs.run == 'false' && '1' || '' }}
+        ARGUS_ENABLED: ${{ inputs.enabled == 'false' && '1' || '' }}
+        ARGUS_REVIEW_PROVIDER: ${{ inputs.review-provider }}
       with:
         github-token: ${{ github.token }}
         script: |
@@ -380,7 +454,7 @@ runs:
 
     - name: Submit formal approval review
       id: approve
-      if: always() && inputs.emit-review != 'false'
+      if: always() && inputs.enabled != 'false' && inputs.emit-review != 'false'
       shell: bash
       env:
         ARGUS_APPROVAL_TOKEN: ${{ inputs.approval-token }}

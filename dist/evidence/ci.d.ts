@@ -69,7 +69,7 @@ export declare function ghWrite(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url
 }>;
 /**
  * PR metadata for the evidence + probe lanes — the head SHA check-runs attach
- * to, plus the fork/association/label signals the sandbox fork gate (KTD5)
+ * to, plus the fork/association/label signals the sandbox fork gate
  * evaluates. One `/pulls/{pr}` request; undefined when the request fails.
  */
 export declare function fetchPrMeta(repo: string, pr: string, token: string, ctx: Ctx): Promise<PrMeta | undefined>;
@@ -78,29 +78,24 @@ export interface CompareFilesResult {
     status: string | undefined;
     /** Commits in base..head as counted by the compare API. */
     totalCommits: number | undefined;
-    /** Changed files in base..head — same {filename, patch} shape as the pulls/files API. */
+    /** Changed files in base..head — same {filename, patch?} shape as the pulls/files API. */
     files: {
         filename: string;
-        patch: string;
+        patch?: string;
         previous_filename?: string;
     }[];
 }
 /**
- * `GET /compare/{base}...{head}` — U4 incremental review needs both the
+ * `GET /compare/{base}...{head}` — incremental review needs both the
  * ancestry verdict (`status`) and the per-file patches for the range.
  * `files` paginates like pulls/files; a page short of `per_page` ends the
  * walk. undefined means the compare itself failed (shallow clone, SHA not
  * reachable from this repo) — callers fail closed to a full diff.
  */
 export declare function fetchCompare(repo: string, base: string, head: string, token: string, ctx: Ctx): Promise<CompareFilesResult | undefined>;
-/**
- * Whether an Argus commit status exists on `sha` — the API-verifiable half
- * of the U4 baseline check. A stored SHA in a sticky comment is attacker-
- * editable, so it is honored only when the repo's own Argus run is on record
- * for that commit (writing a status needs `statuses: write`; a same-repo
- * author who can forge it can already push unreviewed commits).
- */
-export declare function fetchReviewedStatus(repo: string, sha: string, token: string, ctx: Ctx): Promise<boolean | undefined>;
+/** Repository visibility for the local-CLI trust gate. Undefined fails closed. */
+export declare function fetchRepoVisibility(repo: string, token: string, ctx: Ctx): Promise<'private' | 'public' | undefined>;
+export declare function fetchReviewedStatus(repo: string, sha: string, token: string, ctx: Ctx, expectedProtocol?: string): Promise<boolean | undefined>;
 /** Check-runs on a commit — the consumer's own CI signal. */
 export declare function fetchCheckRuns(repo: string, sha: string, token: string, ctx: Ctx): Promise<CheckRun[] | undefined>;
 /** One posted PR review comment — the `@argus fix` surface. */

@@ -20,7 +20,7 @@ export {
 } from './vision/decisions.js'
 
 /**
- * Test-facing API (R13). Test files are plain TypeScript using a `td` object:
+ * Test-facing API. Test files are plain TypeScript using a `td` object:
  *
  *   test('landing', async (td) => {
  *     await td.find('the "See pricing" button').click()
@@ -226,7 +226,7 @@ export class TdSession {
     return this.engine.assertEntries
   }
 
-  /** Persist the (possibly healed) fingerprints back to the cache (R4, R5). */
+  /** Persist the (possibly healed) fingerprints back to the cache. */
   async save(): Promise<void> {
     if (this.opts.flowName !== undefined && this.opts.config.cacheDir !== undefined) {
       await saveFlow(
@@ -518,7 +518,7 @@ export const td: Td = {
   scroll: (dx, dy) => session().td.scroll(dx, dy),
 }
 
-/** Render a recorded flow as a plain-TS test file (R13). */
+/** Render a recorded flow as a plain-TS test file. */
 export function renderTestFile(flowName: string, steps: FingerprintRecord[]): string {
   const lines = steps.map((step) => {
     const instruction = JSON.stringify(step.instruction)

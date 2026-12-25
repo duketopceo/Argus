@@ -1,5 +1,5 @@
 /**
- * Offline HTML evidence report (plan U14, R22; DESIGN.md 7.6, A17).
+ * Offline HTML evidence report (DESIGN.md 7.6, A17).
  *
  * One self-contained `report.html` beside `run-manifest.json`: verdict,
  * lanes, findings, flow timeline, heals and spend ledger. Every asset is

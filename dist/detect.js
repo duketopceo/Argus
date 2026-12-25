@@ -34,6 +34,10 @@ export const defaultExec = (cmd, args, timeoutMs, env, opts) => new Promise((res
             resolve({ code: 0, stdout: String(stdout), stderr: String(stderr) });
         }
     });
+    if (opts?.stdin !== undefined) {
+        child.stdin?.on('error', () => undefined);
+        child.stdin?.end(opts.stdin);
+    }
     let settled = false;
     // execFile's timeout only delivers SIGTERM — a child that traps it (or a
     // descendant holding the stdio pipes open) would keep this promise
@@ -61,7 +65,7 @@ export const defaultExec = (cmd, args, timeoutMs, env, opts) => new Promise((res
 /**
  * The only environment keys an Agent Zero child process may inherit.
  * Provider keys, GitHub tokens, `ARGUS_*`, and npm auth variables never
- * propagate (R12) — the child is a remote agent harness, not an extension
+ * propagate — the child is a remote agent harness, not an extension
  * of this process's trust. Lives here (not in executor/a0.ts) because every
  * `a0` spawn — delegation, the lane's `--version` preflight, and init's
  * environment probe — must use it or the contract leaks.
@@ -197,7 +201,9 @@ export async function detectEnvironment(env, opts = {}) {
         // Even the presence probe gets the allowlisted env — an `a0` binary is
         // third-party code and never sees provider/git secrets.
         exec('a0', ['--version'], 5_000, undefined, { baseEnv: buildA0ChildEnv(env) }),
-        exec('gh', ['auth', 'status'], 5_000),
+        opts.ghBaseEnv !== undefined
+            ? exec('gh', ['auth', 'status'], 5_000, undefined, { baseEnv: opts.ghBaseEnv })
+            : exec('gh', ['auth', 'status'], 5_000),
         playwrightBrowsers(home),
         resolveA0Host(env, opts),
     ]);

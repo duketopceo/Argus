@@ -1,5 +1,5 @@
 /**
- * Review prompt packs (roadmap E1.U2 + competitive U10): named rubric blocks
+ * Review prompt packs: named rubric blocks
  * appended to the code-review prompt. Packs shape the rubric only — findings
  * still flow through the same severity gate, dedup, adjudication, and cap
  * path, so a pack can shift recall but cannot bypass posting policy.
@@ -10,7 +10,7 @@
  * profile selection; the rubric below additionally tunes the model toward
  * security-shaped defects.
  *
- * Language packs (U10 / #154) auto-select from the chunk's file extensions
+ * Language packs (#154) auto-select from the chunk's file extensions
  * and stack under any configured profiles. `review.langPacks: false` (or
  * `ARGUS_REVIEW_LANG_PACKS=0`) disables them.
  */
@@ -45,7 +45,7 @@ const RUBRICS: Record<ReviewProfile, string> = {
     'the diff itself already deletes.',
 }
 
-/** Language pack ids in stable declaration order (U10). */
+/** Language pack ids in stable declaration order. */
 export const LANG_PACK_IDS = ['ts', 'py', 'go', 'sql'] as const
 
 export type LangPackId = (typeof LANG_PACK_IDS)[number]

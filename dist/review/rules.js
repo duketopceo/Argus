@@ -176,7 +176,7 @@ const syncInAsyncRule = {
         return { findings, records };
     },
 };
-// --- U5 coverage rules -----------------------------------------------------
+// --- coverage rules -----------------------------------------------------
 const MANIFEST_RE = /(^|\/)package\.json$/;
 // package.json fails DATA_PATH_RE on its .json extension — dep-diff's
 // suppression is dir-level only (fixture/example manifests are data).
@@ -214,7 +214,7 @@ const NON_DEP_KEYS = new Set([
 // entries) — the shared diffLines walker owns `@@` resets and header
 // quirks so this rule never re-implements them.
 /**
- * dep-diff (U5): new dependencies and major version jumps in package.json.
+ * dep-diff: new dependencies and major version jumps in package.json.
  * Supply-chain surface is reviewable signal — a new production dep or a
  * major bump is a real event, not an opinion. Minor/patch bumps are
  * audit-records only.
@@ -338,7 +338,7 @@ const CODE_FILE_RE = /\.(?:c|cc|cpp|cs|cts|go|h|hpp|java|jsx|kt|mjs|mts|php|py|r
 const GENERATED_FILE_RE = /(^|\/)dist\/|\.min\.|\.map$|\.generated\./i;
 /**
  * Shared source-shape eligibility for the coverage rules — code
- * extension, not data/generated/script path (KTD5). missing-test's
+ * extension, not data/generated/script path. missing-test's
  * semantics stay byte-identical; test-sibling layers its own exclusions
  * on top rather than widening this list.
  */
@@ -347,7 +347,7 @@ const isEligibleSourcePath = (file) => CODE_FILE_RE.test(file) &&
     !GENERATED_FILE_RE.test(file) &&
     !SCRIPT_PATH_RE.test(file);
 /**
- * missing-test (U5): a diff that changes source files but touches no test
+ * missing-test: a diff that changes source files but touches no test
  * file gets one file-level nit on its highest-churn source file. Precision
  * stays high because the event is factual (zero test paths in the diff);
  * the finding asks for evidence, not a mandate. One finding max — this is
@@ -400,7 +400,7 @@ const missingTestRule = {
     },
 };
 /**
- * test-sibling (U5): when a diff's own files prove colocated test
+ * test-sibling: when a diff's own files prove colocated test
  * pairing — an eligible source sharing a stem key with a changed test —
  * one file-level nit names the highest-churn eligible source whose stem
  * gained no test edit. The in-diff witness keeps the rule unreachable on
@@ -412,7 +412,7 @@ const missingTestRule = {
  */
 const TEST_COVER_EXCLUDE_RE = /(^|\/)(__mocks__|fixtures)\//;
 const SIBLING_MATE_RE = /\.(?:gen|generated|stories|e2e|test-d|mock|fixture|fake|stub)\.|\.d\.ts$/;
-/** R5 coverage predicate — exported so the eval gate's tree classifier
+/** Coverage predicate — exported so the eval gate's tree classifier
  *  reads the same semantics the rule applies to the diff. */
 export const isTestCoverPath = (file) => isTestPath(file) && !file.endsWith('.snap') && !TEST_COVER_EXCLUDE_RE.test(file);
 export const testSiblingRule = {

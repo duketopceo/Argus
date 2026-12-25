@@ -193,6 +193,8 @@ describe('head binding', () => {
         const report = JSON.parse(await readFile(join(reportDir, 'code-review.json'), 'utf8')) as {
           ok: boolean
           headBinding: { status: string; intendedSha: string; checkoutSha: string }
+          outcome: { outcome: string; cause?: string }
+          reviewedHeadSha?: string
           summary: string
         }
         expect(report.headBinding).toMatchObject({
@@ -201,6 +203,8 @@ describe('head binding', () => {
           checkoutSha,
         })
         expect(report.ok).toBe(false)
+        expect(report.outcome).toMatchObject({ outcome: 'did-not-run', cause: 'runtime error' })
+        expect(report.reviewedHeadSha).toBeUndefined()
         expect(report.summary).toContain('Head binding inconclusive')
       } finally {
         vi.unstubAllGlobals()

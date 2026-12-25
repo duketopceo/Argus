@@ -1,6 +1,11 @@
-# argus-reviewer-e2e quickstart
+# Quickstart and reference
 
-> Self-hosted, BYOK OpenRouter UI regression and code review for GitHub PRs.
+Only want pull request reviews? The command in the [README](../README.md#install)
+is enough. This page covers browser tests, a workflow written by hand, and every
+review option. Argus runs with your own OpenRouter key.
+
+This page describes `main`. Options listed under "Unreleased" in the
+[changelog](../CHANGELOG.md) are not in the npm package until its next release.
 
 ## 1. Install
 
@@ -17,7 +22,7 @@ import { defineConfig } from 'argus-reviewer-e2e'
 
 export default defineConfig({
   model: 'google/gemini-2.5-flash-lite',
-  escalation_model: 'anthropic/claude-sonnet-4',
+  escalation_model: 'moonshotai/kimi-k2.5',
   code_model: 'deepseek/deepseek-v4-flash',
   budgetUsd: 1.0,   // per-run cap in USD (built-in default 1; 0 = unlimited, logs a warning)
   target: {
@@ -33,7 +38,11 @@ export default defineConfig({
 
 ## 3. Record a flow
 
+Recording needs a browser, your app running, and `OPENROUTER_API_KEY` in your shell.
+Set `target.command` in the config if Argus should start the app for you.
+
 ```bash
+npx playwright install chromium
 npx argus-reviewer record "sign in and open the dashboard" --name dashboard
 ```
 
@@ -89,7 +98,7 @@ permissions:
 
 jobs:
   review:
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -98,7 +107,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install chromium
-      - uses: duketopceo/Argus/action@main
+      - uses: duketopceo/Argus/action@8a762ab45c49c23c0b8b482cc346385c47d4433f # v0.5.0+install-fix
         with:
           openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
 ```
@@ -173,9 +182,10 @@ export default defineConfig({
 ```
 
 or per deployment: `ARGUS_REVIEW_PROFILES="security,perf"` (action input
-`review-profiles`). The `security` lens runs alongside the deterministic
-secrets scan (on by default — `review.rules` controls it) — the rubric
-steers the model toward exploitability; the regex lane catches
+`review-profiles`). A repo-level `REVIEW.md` can declare profiles too; the
+environment override applies last. The `security` lens runs alongside the
+deterministic secrets scan (on by default — `review.rules` controls it) — the
+rubric steers the model toward exploitability; the regex lane catches
 secret-shaped literals even when the model doesn't.
 
 Language lenses (TypeScript/JavaScript, Python, Go, SQL) auto-append from
@@ -198,9 +208,61 @@ export default defineConfig({
 ```
 
 `ARGUS_REVIEW_INSTRUCTIONS` (a JSON `[{glob, rule}]` string; action input
-`review-instructions`) overrides the config value and is the only way to set
-rules on lanes where PR-controlled config never executes. Malformed entries
-fail config load naming the entry.
+`review-instructions`) overrides the config and base-policy values. Malformed
+entries fail config load naming the entry.
+
+### Base-branch review policy
+
+Add `REVIEW.md` at the repository root to keep review prompt policy in the
+repo itself:
+
+```markdown
+profiles: security, perf
+lang-packs: true
+
+## Rules
+- `db/migrations/**`: Every migration must be reversible.
+- `src/ui/**`: Flag missing aria labels.
+
+## Rubric
+Prefer explicit error handling.
+Call out swallowed exceptions.
+```
+
+Argus reads `REVIEW.md` from the review base commit — never from the PR head,
+the checked-out worktree, or an uncommitted edit. PR runs fetch the blob at
+that exact base SHA through the GitHub Contents API (falling back to git);
+fixture and local `--base` runs use git. A missing file is normal. A file
+larger than 64 KiB, unknown metadata/profile/section names, malformed rule
+bullets, duplicate sections, more than 200 rules, or a rubric over 20,000
+characters fails closed before any model call (`CONFIG_INVALID`).
+
+Supported metadata is `profiles` (`security`, `perf`, `debloat`),
+`lang-packs` or `language-packs` (`true`/`false`), plus `## Rules` bullets
+(`- <glob>: <rule>`, with the glob optionally backticked) and freeform
+`## Rubric` text. Fields the file
+declares override trusted config; omitted fields inherit config. An explicit
+empty value (for example `profiles:` or an empty `## Rules`) clears the prior
+value. Operator overrides (`ARGUS_REVIEW_PROFILES`,
+`ARGUS_REVIEW_LANG_PACKS`, `ARGUS_REVIEW_INSTRUCTIONS`, and their action
+inputs) apply last.
+
+The effective prompt policy — profiles, language packs, per-path rules, and
+rubric — is canonicalized and SHA-256 hashed. The hash and base-commit
+provenance are recorded in `code-review.json` and the manifest, and shown in
+the sticky Diagnostics fold as
+`Protocol: <12-hex> (REVIEW.md @ <base-sha12>)`. Inspect the same policy
+locally with:
+
+```bash
+npx argus-reviewer protocol show                  # repo's default base
+npx argus-reviewer protocol show --base main
+npx argus-reviewer protocol show --base main --json
+```
+
+If the base commit or `REVIEW.md` blob cannot be read, Argus warns, records
+`baseStatus: "unavailable"` in the stamp, and continues with config plus
+operator overrides. It never falls back to HEAD or the worktree.
 
 ### Deterministic ruleset lane
 
@@ -370,6 +432,29 @@ the npm package does not ship them.) Every lane reports an honest status
 budget, and head binding; a lane that could not run says so rather than
 silently no-opping.
 
+<img src="assets/demo/verify.gif" width="1100" alt="Terminal: argus-reviewer verify --flow. The review lane is skipped because there is no pull request in context; the flow lane passes; total $0.000000 of a $1.00 budget." />
+
+| Glyph | Status | Meaning |
+|---|---|---|
+| `●` | passed | The lane ran and its checks held |
+| `⊘` | failed | The lane ran and found a problem |
+| `◐` | inconclusive | The lane ran, but its evidence cannot settle the answer |
+| `⊖` | blocked | A policy stopped the lane |
+| `◌` | unavailable | The lane could not run: a missing key, tool or host |
+| `–` | skipped | The lane was not selected, or had nothing to work on |
+
+`verify` also writes `report.html` to `reportDir`: one offline file with the
+verdict, findings, flow steps and spend. The action does not upload it. To keep
+it, add this step:
+
+```yaml
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: argus-reviewer-report-${{ github.run_id }}-${{ github.run_attempt }}
+    path: argus-reviewer-report/
+```
+
 | Lane | How to select | Notes |
 |---|---|---|
 | `review` | selected by default | Diff review — the code-review-only path `init` scaffolds |
@@ -488,7 +573,22 @@ cd Argus/runner
 ./register-runner.sh duketopceo/YourRepo your-runner-name
 ```
 
-The runner is registered with the labels `self-hosted`, `Linux`, and `X64`.
+GitHub-hosted runners work without this step. Never attach a self-hosted runner
+to a public repository: a pull request from a stranger could run code on it.
+
+### Use a local coding CLI for review
+
+On a trusted self-hosted runner attached to a private repository, set
+`review-provider: cli` to review with an installed `claude` or `codex` CLI (or a
+custom command) instead of OpenRouter. Fork PRs, `pull_request_target`, and
+public repositories are refused before any CLI spawn. The CLI sees only the
+prepared prompt, runs in an empty temporary directory with a sanitized
+environment, and fails closed without OpenRouter fallback. Batch, repo tools,
+confidence-model lanes, sandbox probes, and generated tests are disabled.
+
+Docs-only and dependency-only PRs use the light review prompt by default;
+set `review-light-routing: 'false'` to disable it. Full setup, presets, limits,
+and the incremental baseline protocol check: [`docs/self-hosted-cli.md`](self-hosted-cli.md).
 
 ### GitHub Enterprise Server
 

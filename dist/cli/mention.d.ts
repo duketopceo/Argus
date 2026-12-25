@@ -1,6 +1,6 @@
 import { type Ctx, type CliDeps } from './shared.js';
 /**
- * `argus-reviewer mention` — the E3.U5 dispatch lane. Everything upstream
+ * `argus-reviewer mention` — the dispatch lane. Everything upstream
  * of the command handler is a gate: untrusted commenters are ignored
  * silently (no reply channel for drive-by spam), fork-head PRs need the
  * per-head probe label for execution commands, and record/persist never

@@ -21,11 +21,16 @@ import type { ProviderRules } from '../../src/config.js'
 const SERVE_SCRIPT = fileURLToPath(new URL('../fixtures/serve.mjs', import.meta.url))
 const FIXTURE_DIR = fileURLToPath(new URL('../fixtures/', import.meta.url))
 
+// Sequential ports from a band no other test file draws from — random draws
+// collide once multiple servers in the file (or a parallel worker's server)
+// are alive at the same time.
+let nextPort = 6100 + Math.floor(Math.random() * 200)
+
 let APP_URL = ''
 let fixtureServer: TargetProcess | undefined
 
 beforeAll(async () => {
-  const port = 6100 + Math.floor(Math.random() * 400)
+  const port = nextPort++
   fixtureServer = await TargetProcess.start({
     command: `${JSON.stringify(process.execPath)} ${JSON.stringify(SERVE_SCRIPT)} ${port} ${JSON.stringify(FIXTURE_DIR)}`,
     url: `http://127.0.0.1:${port}/`,
@@ -344,19 +349,22 @@ describe('verify --app lane', () => {
   })
 
   it('boots a trusted target command, runs the task, and cleans up', async () => {
-    const port = 6600 + Math.floor(Math.random() * 200)
-    const bootUrl = `http://127.0.0.1:${port}/app.html`
+    const port = nextPort++
+    const baseUrl = `http://127.0.0.1:${port}/`
+    const bootUrl = `${baseUrl}app.html`
     const client = new StubClient([{ content: CLICK_SUBMIT }])
     let spawned: TargetProcess | undefined
     const report = await runAppLane({
       config: laneConfig({
         target: {
           command: `${JSON.stringify(process.execPath)} ${JSON.stringify(SERVE_SCRIPT)} ${port} ${JSON.stringify(FIXTURE_DIR)}`,
-          url: `http://127.0.0.1:${port}/app.html`,
+          // Poll the origin for readiness — a squatter on this port may answer
+          // `/` but not `/app.html`, which would stall until the timeout.
+          url: baseUrl,
           readyTimeoutMs: 10_000,
         },
       }),
-      url: undefined,
+      url: bootUrl,
       trusted: true,
       task: 'Submit the form',
       expected: { text: 'Submission received' },
@@ -616,9 +624,8 @@ describe('verify --app cli surface', () => {
     )
     const client = new StubClient([{ content: CLICK_SUBMIT }])
     const { main } = await import('../../src/cli.js')
-    // No OPENROUTER_API_KEY → the default review lane self-skips; the app
-    // lane's passed verdict alone decides the run.
-    const code = await main(['verify', '--app', '--url', APP_URL], {
+    // Explicitly deselect review: a missing-key review lane is fail-closed.
+    const code = await main(['verify', '--app', '--no-review', '--url', APP_URL], {
       cwd,
       env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' },
       out: () => undefined,

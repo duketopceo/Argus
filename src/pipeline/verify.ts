@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { join, relative } from 'node:path'
 
 import { writeAtomicText } from '../fsutil.js'
+import { normalizeReviewOutcomeRecord } from '../report/health.js'
 import { renderReportHtml, REPORT_HTML } from '../report/html.js'
 
 import {
@@ -31,6 +32,7 @@ import {
 } from './budget.js'
 import type { LaneSelection } from './contracts.js'
 import type { CallCost } from '../vision/cost.js'
+import type { ReviewProtocolStamp } from '../review/protocol.js'
 
 interface VerifyRunners {
   review: () => Promise<number>
@@ -65,6 +67,8 @@ interface ReviewReport {
   tokens?: number
   visionCostUsd?: number
   headBinding?: HeadBinding
+  protocol?: ReviewProtocolStamp
+  outcome?: unknown
 }
 
 interface FlowReport {
@@ -132,9 +136,10 @@ function laneEnd(lane: LaneManifest, at = new Date()): LaneManifest {
 
 function reportStatus(
   code: number,
-  report: { ok?: boolean; skipped?: boolean } | undefined,
+  report: { ok?: boolean; skipped?: boolean; outcome?: unknown } | undefined,
   inconclusive: boolean,
 ): 'passed' | 'failed' | 'skipped' | 'inconclusive' {
+  if (normalizeReviewOutcomeRecord(report?.outcome)?.outcome === 'did-not-run') return 'failed'
   if (report?.skipped === true) return 'skipped'
   if (inconclusive) return 'inconclusive'
   if (report?.ok === true && code === 0) return 'passed'
@@ -225,7 +230,7 @@ function baseLane(lane: LaneId, selected: boolean): LaneManifest {
  * Usage from a runner's lane-detail file. Per-call records are authoritative
  * for tokens/model; `visionCalls`/`visionCostUsd` scalars cover runners that
  * only know totals. An `a0` host without usage telemetry reports
- * `metered: false` — never a fabricated dollar amount (R13).
+ * `metered: false` — never a fabricated dollar amount.
  */
 function laneDetailUsage(
   lane: LaneId,
@@ -325,6 +330,7 @@ export async function runVerify(input: VerifyInput): Promise<VerifyResult> {
       usage: providerUsageFromCalls(report?.calls),
       budget: budgetFor('review', input, report),
       headBinding: report?.headBinding,
+      ...(report?.protocol !== undefined ? { protocol: report.protocol } : {}),
     })
   }
 
@@ -470,7 +476,7 @@ function argusVersion(): string {
 }
 
 /**
- * Write the offline HTML evidence report (U14) beside run-manifest.json.
+ * Write the offline HTML evidence report beside run-manifest.json.
  * Lane reports are read only when the manifest points at them: a runner that
  * threw leaves `reportPath` unset, and its stale file must not reach the
  * report (same contract as the manifest's own reads).

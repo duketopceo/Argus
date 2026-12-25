@@ -179,10 +179,10 @@ export class Engine {
         return this._result(true);
     }
     /**
-     * Resolve a single element for the `td.find()` DSL (R13). When `cached` is
-     * provided and still resolves locally, this costs zero vision calls (R2);
+     * Resolve a single element for the `td.find()` DSL. When `cached` is
+     * provided and still resolves locally, this costs zero vision calls;
      * otherwise it grounds (or heals) via the model and returns a fresh
-     * fingerprint (R4). The returned point is the viewport-pixel click target.
+     * fingerprint. The returned point is the viewport-pixel click target.
      */
     async locate(instruction, cached) {
         const observation = await this._opts.driver.observe({ grid: true });

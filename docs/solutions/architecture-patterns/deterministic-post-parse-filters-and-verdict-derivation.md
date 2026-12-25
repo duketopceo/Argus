@@ -182,8 +182,5 @@ Landed on PR #110 as commits `83ba13d` (E1 line-anchor filter), `95a9bf4` (E4 re
 
 - [PR #110 — feat(review): diff-anchored finding filters + review-quality eval harness](https://github.com/duketopceo/Argus/pull/110) — the implementation this doc distills.
 - [Issue #62 — Adopt OpenCodeReview patterns](https://github.com/duketopceo/Argus/issues/62) — external validation of the same thesis (deterministic pre-pass lane); this doc is the internal evidence.
-- `docs/plans/2026-09-27-001-feat-coderabbit-review-surface-plan.md` — KTD2 "gate is pure, serialized, honest about proof"; the post-filter derivation rule here is the ordering guarantee that plan assumes.
-- `docs/plans/2026-09-16-001-feat-full-reviewer-roadmap-plan.md` — earlier precedent: secrets detection "too important to leave to the model," enforced deterministically and merged with model findings.
 - `docs/approval-token.md` — downstream consumer of the verdict; a fail-open `pass` propagates to a wrong APPROVE event here.
 - `evals/review-quality/JUDGE_RUBRIC.md` — the judge contract that produced the evidence (diff-direction rules live at lines 8-16).
-- `.context/compound-engineering/ce-optimize/review-finding-quality/` — experiment log, spec, strategy digest (gitignored, local provenance only).

@@ -7,7 +7,7 @@ import { detectHarness } from './harness.js';
 import { findExemplarTest, isSafeRepoPath } from './queue.js';
 import { checkSandboxPaths, dockerAvailable, resolveSandboxImage, runProbeInSandbox, SANDBOX_OUTPUT_CAP, SCRATCH_DIR_NAME, stripControlChars, sandboxLimits, } from '../executor/sandbox.js';
 /**
- * U2 — diff-scoped test generation. Where the probe lane authors one
+ * Diff-scoped test generation. Where the probe lane authors one
  * reproducer per `not_exercised` finding, this lane reads the whole PR
  * diff and authors general-purpose spec leafs covering the changed
  * behavior, sandbox-validates them green on head when a real head

@@ -37,15 +37,18 @@ billing claim.
 
 ## Choosing per deployment
 
-The caller environment wins over checkout config (and is the only way to set
-these on untrusted `pull_request` runs):
+The caller environment wins over checkout config and base `REVIEW.md`
+(operator override; action inputs map to these variables):
 
 - `ARGUS_CODE_MODEL="owner/model"` — code review model
-- `ARGUS_REVIEW_PROFILES="security,perf"` — review lenses (see
-  `src/review/packs.ts`): rubric blocks that tune recall toward security
-  defects, performance costs, or debloat. Same severity gate and dedup as
-  unlensed findings.
+- `ARGUS_REVIEW_PROFILES="security,perf"` — operator override for review
+  lenses (see `src/review/packs.ts`): rubric blocks that tune recall toward
+  security defects, performance costs, or debloat. Same severity gate and
+  dedup as unlensed findings.
 - `ARGUS_BUDGET_USD="0.25"` — hard per-run dollar cap (default $1; `0` = unlimited, with a warning)
 
 In `argus-reviewer.config.ts` the same knobs are `code_model` and
-`review.profiles` — trusted checkouts only.
+`review.profiles` — trusted checkouts only. A base-branch `REVIEW.md` can
+declare profiles, language packs, per-path rules, and a rubric; operator env
+overrides apply after it, and the effective policy is identified by a
+SHA-256 protocol hash.

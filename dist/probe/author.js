@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import ts from 'typescript';
 /**
- * Probe authoring (KTD7): one bounded model call per `not_exercised`
+ * Probe authoring: one bounded model call per `not_exercised`
  * finding produces a single test file asserting the *correct* behavior —
  * so the defect's presence fails the test on head while the base checkout
  * passes. The file is written on the HOST (inside the ro workspace mount),

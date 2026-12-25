@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Design tokens from DESIGN.md front matter (plan KTD1).
+// Design tokens from DESIGN.md front matter.
 //
 // Reads the `colors` (light + dark), `spacing`, `rounded` and `motion`
 // blocks and writes:

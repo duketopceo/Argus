@@ -115,7 +115,7 @@ export class TdSession {
     get assertEntries() {
         return this.engine.assertEntries;
     }
-    /** Persist the (possibly healed) fingerprints back to the cache (R4, R5). */
+    /** Persist the (possibly healed) fingerprints back to the cache. */
     async save() {
         if (this.opts.flowName !== undefined && this.opts.config.cacheDir !== undefined) {
             await saveFlow(this.opts.config.cacheDir, this.opts.flowName, this.fingerprints, this.engine.assertEntries);
@@ -340,7 +340,7 @@ export const td = {
     wait: (ms) => session().td.wait(ms),
     scroll: (dx, dy) => session().td.scroll(dx, dy),
 };
-/** Render a recorded flow as a plain-TS test file (R13). */
+/** Render a recorded flow as a plain-TS test file. */
 export function renderTestFile(flowName, steps) {
     const lines = steps.map((step) => {
         const instruction = JSON.stringify(step.instruction);
