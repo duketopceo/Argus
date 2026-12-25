@@ -86,7 +86,7 @@ export declare class DecisionClient {
     /**
      * Ask typed questions about `state`. Throws a typed `DecisionError` on
      * any failure — callers catch and degrade to unadjudicated; a decision
-     * failure must never suppress findings (KTD6).
+     * failure must never suppress findings.
      */
     decide(opts: {
         model?: string;

@@ -8,6 +8,7 @@ import {
   renderCommentHead,
   renderManifestComment,
   renderMissingKeyComment,
+  renderDisabledComment,
   SENTINEL,
   type CommentInput,
 } from '../../src/report/comment.js'
@@ -54,6 +55,8 @@ const RENDERED = [
   'mixed-four-lane',
   'review-only',
   'missing-key',
+  'disabled',
+  'empty-diff',
   'hostile',
   'oversize',
   'dogfood-demo-pr',
@@ -89,6 +92,8 @@ function renderCjs(f: Fixture): string {
   switch (f.body) {
     case 'missing-key':
       return sticky.renderMissingKeyBody(meta) as string
+    case 'disabled':
+      return sticky.renderDisabledBody(meta) as string
     case 'no-report':
       return sticky.renderNoReportBody(f.reportDir, f.runUrl, meta) as string
     case 'manifest':
@@ -195,12 +200,27 @@ describe('comment goldens (U4)', () => {
     expect(row).not.toContain('passed')
   })
 
-  it('missing key: neutral skipped status line and a copyable fix line', () => {
+  it('missing key: did-not-run with cause and a copyable fix line', () => {
     const body = renderCjs(load('missing-key'))
-    expect(body).toContain('### Argus: – skipped\n')
-    expect(body).toMatch(/neutral, not a failure/)
+    expect(body).toContain('### Argus: ◌ did not run\n')
+    expect(body).toContain('**missing key:**')
     expect(body).toContain('`gh secret set OPENROUTER_API_KEY`')
     expect(body).not.toContain('<details>')
+  })
+
+  it('disabled: skipped-by-design, never did-not-run or success', () => {
+    const body = renderCjs(load('disabled'))
+    expect(body).toContain('### Argus: – skipped by design\n')
+    expect(body).toContain('`enabled: false`')
+    expect(body).not.toContain('did not run')
+    expect(body).not.toContain('<details>')
+  })
+
+  it('empty diff: skipped-by-design in the comment, not did-not-run', () => {
+    const body = renderCjs(load('empty-diff'))
+    expect(body).toContain('skipped by design · empty diff')
+    expect(body).toContain('**Skipped by design:** empty diff.')
+    expect(body).not.toContain('did not run')
   })
 
   it('hostile strings: secrets masked, pipes escaped, backticks cannot break out', () => {
@@ -218,8 +238,8 @@ describe('comment goldens (U4)', () => {
     const content = body.split('\n').filter((l) => l !== '')
     expect(content.slice(0, 4)).toEqual([
       SENTINEL,
-      '### Argus: ⊘ failed',
-      '**No report:** the run step produced no `run.json` under ``/w/out`dir``. The commit status fails closed.',
+      '### Argus: ◌ did not run',
+      '**stale or missing report:** the run step produced no `run.json` under ``/w/out`dir``. Fix: re-run the workflow.',
       '| Status | Lane | Result | Proof | Spend |',
     ])
     expect(content.at(-1)).toBe(
@@ -250,6 +270,11 @@ describe('comment goldens (U4)', () => {
     it('missing-key body is identical in full', () => {
       const f = load('missing-key')
       expect(renderMissingKeyComment({ version: f.version, runUrl: f.runUrl })).toBe(renderCjs(f))
+    })
+
+    it('disabled body is identical in full', () => {
+      const f = load('disabled')
+      expect(renderDisabledComment({ version: f.version, runUrl: f.runUrl })).toBe(renderCjs(f))
     })
 
     it('the action keeps a copy of the glyph vocabulary equal to the view-model', () => {
@@ -350,7 +375,7 @@ describe('comment error and degraded states (U5)', () => {
       },
       { version: '0.4.0' },
     ) as string
-    expect(body).toContain('**No report:**')
+    expect(body).toContain('**stale or missing report:**')
     expect(body).not.toContain('No manifest')
   })
 

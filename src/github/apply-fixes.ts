@@ -17,7 +17,7 @@ interface Ctx {
 }
 
 /**
- * `@argus fix` apply lane (U5). Applies every *posted, still-valid* inline
+ * `@argus fix` apply lane. Applies every *posted, still-valid* inline
  * suggestion to a dedicated branch and opens one PR back onto the PR's head
  * branch.
  *

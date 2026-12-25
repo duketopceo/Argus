@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // npm run render:brand: the README hero (light and dark) and the social card,
-// rendered by Playwright from real Argus output (plan U16, KTD7, R26).
+// rendered by Playwright from real Argus output.
 //
 // The source is a fixture in fixtures/manifests/ and its comment golden in
 // tests/goldens/comment/, which tests/unit/comment-golden.test.ts keeps equal
@@ -11,7 +11,7 @@
 //   node scripts/render-brand.mjs            # writes docs/assets/{hero-light,hero-dark,social}.png
 //   node scripts/render-brand.mjs --out dir  # writes the three PNGs to dir instead
 //
-// Makes no model calls and refuses to run while OPENROUTER_API_KEY is set (R32).
+// Makes no model calls and refuses to run while OPENROUTER_API_KEY is set.
 // Requires `npx playwright install chromium`.
 /* global document */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 
-/** The fixture the hero and social card are rendered from (Q14 provenance: fixtures/manifests/README.md). */
+/** The fixture the hero and social card are rendered from (provenance: fixtures/manifests/README.md). */
 export const SOURCE_FIXTURE = 'dogfood-demo-pr'
 export const OUT_DIR = 'docs/assets'
 export const TEMPLATES = 'assets/brand/templates'
@@ -29,12 +29,12 @@ export const HERO_WIDTH = 760
 export const HERO_SCALE = 2
 export const SOCIAL = { width: 1280, height: 640 }
 
-/** Refuse while an OpenRouter key is set (R32). Returns the refusal text, or ''. */
+/** Refuse while an OpenRouter key is set. Returns the refusal text, or ''. */
 export function keyRefusal(env = process.env) {
   if (env.OPENROUTER_API_KEY === undefined) return ''
   return [
     'render-brand: refusing to run while OPENROUTER_API_KEY is set.',
-    'Brand renders must never be able to spend model credit (plan R32). Run:',
+    'Brand renders must never be able to spend model credit. Run:',
     '  env -u OPENROUTER_API_KEY npm run render:brand',
   ].join('\n')
 }

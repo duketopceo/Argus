@@ -4,7 +4,7 @@ import type { ExploreStopReason } from '../engine/explore.js';
 import type { CacheStats } from '../engine/loop.js';
 import type { CallCost } from '../vision/cost.js';
 /**
- * JSON run report consumed by the GitHub Action (R10): per-test verdicts,
+ * JSON run report consumed by the GitHub Action: per-test verdicts,
  * heal events, vision-call counts, ledger totals, and artifact paths.
  */
 export interface TestReport {
@@ -28,7 +28,7 @@ export interface TestReport {
     /** Agent Zero's autonomous second opinion on a failure (heal: 'a0'). */
     a0Diagnosis?: string;
     /**
-     * Exploratory captures from this file's browser session (U4a):
+     * Exploratory captures from this file's browser session:
      * console errors, page errors, and failed same-origin requests observed
      * while the tests ran. `observed` findings — never verdict-changing.
      * Present only when explore.enabled and anomalies occurred.
@@ -69,12 +69,12 @@ export interface RunReport {
         videos: string[];
     };
     /**
-     * Exploratory-lane summary (U4). Present only when `explore.enabled` —
+     * Exploratory-lane summary. Present only when `explore.enabled` —
      * the comment renders an Exploratory section for it. `skipped` carries an
      * explicit reason when the lane was on but could not observe anything
      * (e.g. the target URL was unreachable), so a silent no-op is impossible.
      * `steps`/`visited`/`stopReason`/`visionCalls`/`visionCostUsd`/`captures`
-     * describe the bounded free-explore act pass (U4b) when it ran; they are
+     * describe the bounded free-explore act pass when it ran; they are
      * `observed` evidence, never verdict-changing.
      */
     explore?: {

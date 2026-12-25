@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { rewriteReadOnlySpecifiers } from './config-ts.js';
 import { DEFAULT_REVIEW_EXCLUDE } from './review/scope.js';
 import { REVIEW_RULE_IDS } from './review/rules.js';
 import { isReviewProfile } from './review/packs.js';
@@ -216,7 +217,7 @@ export function resolveNitsInline(env, config) {
     return config.review.nitsInline;
 }
 /**
- * U6 — validate `review.instructions` entries. Throws naming the entry:
+ * Validate `review.instructions` entries. Throws naming the entry:
  * a mistyped glob that silently deadens a rule is worse than failing the
  * config load (same contract as `review.requestTimeoutMs`). Shared by the
  * ARGUS_REVIEW_INSTRUCTIONS env path, which catches and warns instead.
@@ -237,7 +238,7 @@ export function parseInstructions(raw) {
     });
 }
 /**
- * U8 — validate `review.rules` ids against the registry. Unknown ids throw
+ * Validate `review.rules` ids against the registry. Unknown ids throw
  * naming the entry: a typo silently deadening a detection rule is worse
  * than failing the config load (same contract as `review.instructions`).
  */
@@ -349,7 +350,7 @@ export function resolveConfig(input = {}) {
         if (bad !== undefined)
             throw new Error(`review.${bad}`);
     }
-    // U2 — generation bounds degrade like every other knob: enabled only on
+    // Generation bounds degrade like every other knob: enabled only on
     // a literal true, maxSpecs positive-int capped at the authoring-schema
     // ceiling (GEN_SCHEMA_MAX in src/probe/generate.ts), budgetUsd only a
     // positive finite share. `review` is not on the untrusted allowlist, so
@@ -522,30 +523,43 @@ export async function loadConfig(cwd, opts) {
                 // Always transpile .ts to a temp .mjs rather than importing natively:
                 // Node's built-in type stripping resolves the module type from the
                 // *consumer's* package.json, so a CommonJS consumer makes ESM config
-                // fail with 'Cannot use import statement'. The transpiled file is
-                // written next to the config (removed after import) so relative
-                // imports and node_modules resolution behave like the original file;
-                // the package self-import is rewritten to this module's own index so
-                // global/npx installs resolve it too.
+                // fail with 'Cannot use import statement'. Normally the transpiled
+                // file sits next to the config (removed after import) so relative
+                // imports and node_modules resolution behave like the original file.
+                // Doctor passes readOnly: write in os.tmpdir() instead and rewrite
+                // module specifiers to file URLs rooted at the config's directory.
                 const ts = await import('typescript');
-                const { readFile, writeFile, rm } = await import('node:fs/promises');
+                const { mkdtemp, readFile, writeFile, rm } = await import('node:fs/promises');
                 const { join, dirname } = await import('node:path');
                 const source = await readFile(file, 'utf8');
-                const js = ts
+                let js = ts
                     .transpileModule(source, {
                     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
                 })
                     .outputText.replace(/(['"])argus-reviewer-e2e\1/g, 
                 // package.json exports '.' → dist/api.js (sibling of this file)
                 JSON.stringify(new URL('./api.js', import.meta.url).href));
-                const out = join(dirname(file), `.argus-config-${process.pid}-${Date.now()}.mjs`);
+                let out;
+                let cleanup;
+                if (opts.readOnly === true) {
+                    const { tmpdir } = await import('node:os');
+                    const tempDir = await mkdtemp(join(tmpdir(), 'argus-config-'));
+                    out = join(tempDir, 'config.mjs');
+                    cleanup = () => rm(tempDir, { recursive: true, force: true });
+                }
+                else {
+                    out = join(dirname(file), `.argus-config-${process.pid}-${Date.now()}.mjs`);
+                    cleanup = () => rm(out, { force: true });
+                }
                 let mod;
                 try {
+                    if (opts.readOnly === true)
+                        js = await rewriteReadOnlySpecifiers(js, file, ts);
                     await writeFile(out, js, 'utf8');
                     mod = (await import(pathToFileURL(out).href));
                 }
                 finally {
-                    await rm(out, { force: true }).catch(() => undefined);
+                    await cleanup().catch(() => undefined);
                 }
                 const exported = mod.default ?? mod;
                 return finish(exported);
@@ -561,8 +575,8 @@ export async function loadConfig(cwd, opts) {
     return finish();
 }
 /**
- * Provider slugs the harness recognizes for `provider.only/ignore/order`
- * (KTD4). Unknown slugs warn but do not fail — OpenRouter's catalog changes
+ * Provider slugs the harness recognizes for `provider.only/ignore/order`.
+ * Unknown slugs warn but do not fail — OpenRouter's catalog changes
  * faster than this list, so validation is fail-open by design.
  */
 export const KNOWN_PROVIDER_SLUGS = new Set([

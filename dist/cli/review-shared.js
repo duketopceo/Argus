@@ -5,10 +5,11 @@ import { CONTEXT_PREFIX } from '../index/context.js';
 import { SENTINEL, LAST_REVIEWED_RE, sanitizeCommentText } from '../report/comment.js';
 import { SEVERITY_GLYPH, SEVERITY_LABEL, PROOF_LEVELS, proofMeter } from '../report/viewmodel.js';
 import { planChunks } from '../review/chunks.js';
-import { GIT_DIFF_PATH_FLAGS } from '../review/difftext.js';
 import { normalizeFindingMessage, INLINE_SENTINEL, inlineDedupKey } from '../review/inline.js';
 import { packRubric } from '../review/packs.js';
 import { relative, isAbsolute } from 'node:path';
+import { filesFromUnifiedDiff, DIFF_PREFIX_FLAGS } from './local-diff.js';
+export { filesFromUnifiedDiff, loadLocalDiff } from './local-diff.js';
 /** A path relative to the working directory when it lives inside it. */
 export function displayPath(ctx, path) {
     const rel = relative(ctx.cwd, path);
@@ -45,13 +46,27 @@ export const CODE_REVIEW_SCHEMA = {
     },
 };
 const MAX_PR_FILE_PAGES = 10;
+/** True only when at least one changed file carries usable patch text. */
+export function hasUsablePatch(files) {
+    return files.some((file) => typeof file.patch === 'string' && file.patch.length > 0);
+}
 export async function fetchPrFiles(repo, pr, token, ctx) {
     const files = [];
     for (let page = 1; page <= MAX_PR_FILE_PAGES; page++) {
         const batch = (await ghGet(`${resolveGitHost(ctx.env).apiBase}/repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`, token, ctx));
         if (batch === undefined)
             return undefined;
-        files.push(...batch.filter((f) => typeof f.patch === 'string' && f.patch.length > 0));
+        for (const f of batch) {
+            if (typeof f.filename !== 'string' || f.filename === '')
+                continue;
+            files.push({
+                filename: f.filename,
+                ...(typeof f.previous_filename === 'string'
+                    ? { previous_filename: f.previous_filename }
+                    : {}),
+                ...(typeof f.patch === 'string' && f.patch.length > 0 ? { patch: f.patch } : {}),
+            });
+        }
         if (batch.length < 100)
             break;
     }
@@ -78,7 +93,7 @@ async function fetchLastReviewedSha(repo, pr, token, ctx) {
     return undefined;
 }
 /**
- * U4 — incremental baseline. A stored SHA earns the range only when
+ * Incremental baseline. A stored SHA earns the range only when
  * (a) `compare` calls it a strict ancestor of head (`status === 'ahead'`)
  * and (b) the repo's own `argus-reviewer` commit status exists on it —
  * statuses need `statuses: write`, which a comment-body editor does not
@@ -143,30 +158,6 @@ export async function resolveIncrementalBaseline(repo, pr, headSha, token, ctx) 
     };
 }
 /**
- * Split `git diff` text into per-file PrFile entries — the local-diff
- * equivalent of the PR-files API response (which also reports `patch`
- * per file). `+++ b/` names new/copied files; `--- a/` covers deletions.
- */
-export function filesFromUnifiedDiff(diff) {
-    const files = [];
-    for (const sec of diff.split(/^(?=diff --git )/m)) {
-        if (!sec.startsWith('diff --git '))
-            continue;
-        const name = /^\+\+\+ b\/(.+)$/m.exec(sec)?.[1] ??
-            /^--- a\/(.+)$/m.exec(sec)?.[1] ??
-            /^diff --git a\/(.+?) b\//.exec(sec)?.[1];
-        if (name === undefined)
-            continue;
-        files.push({ filename: name, patch: sec });
-    }
-    return files;
-}
-// diff.* user config (mnemonicPrefix, srcPrefix, noprefix, quotePath)
-// rewrites the a/ and b/ headers filesFromUnifiedDiff and the rules
-// lane's addedLines walker parse — GIT_DIFF_PATH_FLAGS pins them so a
-// user's gitconfig cannot silently empty the scan surface.
-const DIFF_PREFIX_FLAGS = GIT_DIFF_PATH_FLAGS;
-/**
  * `--fixture <dir>` seam: the dir is a real git repo with an
  * `argus-fixture-base` ref (the merge base) and HEAD at the PR head —
  * scripts/demo.mjs materializes it. Returns the same diff/files/meta
@@ -202,88 +193,12 @@ export async function loadFixture(dir, exec = defaultExec) {
     };
     return { files: filesFromUnifiedDiff(diff.stdout), meta, diff: diff.stdout };
 }
-/**
- * `--base <ref>` seam: review the local diff with zero GitHub context —
- * the canonical "review my work" path for agents and local users (U16).
- * The diff runs merge-base against the WORKING TREE so committed and
- * uncommitted changes both land; a clean checkout reduces to base..HEAD.
- * `git diff` never names untracked files, so each is materialized through
- * `git diff --no-index /dev/null <file>` — a new file the agent just wrote
- * is precisely the local-change case. The index is never touched
- * (`git add -N`/`stash` would mutate the user's repo state).
- */
-export async function loadLocalDiff(cwd, baseRef, exec = defaultExec, opts = {}) {
-    const base = await exec('git', ['-C', cwd, 'rev-parse', '--verify', `${baseRef}^{commit}`], 30_000);
-    if (base.code !== 0) {
-        return { error: `base ref "${baseRef}" does not resolve to a commit` };
-    }
-    const head = await exec('git', ['-C', cwd, 'rev-parse', 'HEAD'], 30_000);
-    if (head.code !== 0)
-        return { error: 'checkout has no HEAD commit' };
-    // Merge-base picks PR-style semantics ("what my branch changed"), not
-    // whatever happened to land on the base ref since. Unrelated histories
-    // fall back to the ref itself.
-    const mb = await exec('git', ['-C', cwd, 'merge-base', base.stdout.trim(), 'HEAD'], 30_000);
-    const baseSha = mb.code === 0 && mb.stdout.trim() !== '' ? mb.stdout.trim() : base.stdout.trim();
-    const headSha = head.stdout.trim();
-    const diff = await exec('git', 
-    // --no-ext-diff: a scanned repo's own .git/config can set diff.external
-    // to an arbitrary command; never execute it while producing the diff.
-    [...DIFF_PREFIX_FLAGS, '-C', cwd, 'diff', '--no-ext-diff', baseSha], 60_000);
-    if (diff.code !== 0) {
-        return { error: `git diff failed: ${diff.stderr.trim().slice(0, 200)}` };
-    }
-    const untracked = await exec('git', ['-C', cwd, 'ls-files', '-z', '--others', '--exclude-standard'], 30_000);
-    if (untracked.code !== 0) {
-        return { error: `git ls-files failed: ${untracked.stderr.trim().slice(0, 200)}` };
-    }
-    // Argus's own output dirs (report dir, live-log cache dir) exist before
-    // the diff is materialized — reviewing live.ndjson mid-write is
-    // self-referential noise, so untracked paths under them never land.
-    const excluded = (opts.excludeDirs ?? [])
-        .map((d) => relative(cwd, d).replace(/\\/g, '/').replace(/\/?$/, '/'))
-        .filter((p) => p !== '/' && !p.startsWith('../'));
-    let combined = diff.stdout;
-    for (const name of untracked.stdout.split('\0').filter((n) => n !== '')) {
-        if (excluded.some((p) => name.startsWith(p)))
-            continue;
-        // --no-index exits 1 on differences — that is the success case here.
-        const part = await exec('git', [
-            ...DIFF_PREFIX_FLAGS,
-            '-C',
-            cwd,
-            'diff',
-            '--no-ext-diff',
-            '--no-index',
-            '--',
-            '/dev/null',
-            name,
-        ], 30_000);
-        if (part.code !== 0 && part.code !== 1)
-            continue;
-        combined += part.stdout;
-    }
-    const meta = {
-        headSha,
-        baseSha,
-        baseRef: undefined,
-        headRef: undefined,
-        isFork: false,
-        authorAssociation: 'OWNER',
-        labels: [],
-        pushedAt: undefined,
-        labelApprovedAt: undefined,
-        title: undefined,
-        body: undefined,
-    };
-    return { files: filesFromUnifiedDiff(combined), meta, diff: combined };
-}
 export function buildPatchChunks(files, contexts = {}) {
     return planChunks(files, contexts).map((c) => c.text);
 }
 export function buildCodeReviewMessages(repo, pr, patchText, chunkIndex = 0, totalChunks = 1, profiles = [], instructions = [], langIds = []) {
     const rubric = packRubric(profiles, langIds);
-    // Per-path rules (U6) join the profile rubric as a second rubric block —
+    // Per-path rules join the profile rubric as a second rubric block —
     // same slot, same authority.
     const rulesBlock = instructions.length > 0
         ? `\n\nRepo rules for files in this chunk:\n${instructions.map((r) => `- ${r}`).join('\n')}`
@@ -352,13 +267,19 @@ const FINDING_CATEGORIES = [
     'convention',
     'other',
 ];
-/** R1 — a suggestion is a committable patch; bound its size and span at parse. */
+/** A suggestion is a committable patch; bound its size and span at parse. */
 const MAX_SUGGESTION_CHARS = 2000;
 const MAX_SUGGESTION_SPAN = 25;
 export function parseCodeReview(content) {
     const defaultFindings = [];
     try {
         const parsed = JSON.parse(content);
+        const valid = parsed !== null &&
+            typeof parsed === 'object' &&
+            !Array.isArray(parsed) &&
+            (parsed.summary === undefined || typeof parsed.summary === 'string') &&
+            ['pass', 'needs_changes', 'approve'].includes(parsed.verdict ?? '') &&
+            Array.isArray(parsed.findings);
         const validVerdict = ['pass', 'needs_changes', 'approve'].includes(parsed.verdict ?? '')
             ? parsed.verdict
             : Array.isArray(parsed.findings) && parsed.findings.length === 0
@@ -398,6 +319,7 @@ export function parseCodeReview(content) {
             summary: typeof parsed.summary === 'string' ? parsed.summary : undefined,
             verdict: validVerdict,
             findings,
+            valid,
         };
     }
     catch {
@@ -405,11 +327,12 @@ export function parseCodeReview(content) {
             summary: undefined,
             verdict: 'needs_changes',
             findings: defaultFindings,
+            valid: false,
         };
     }
 }
 /**
- * KTD1 — a surviving synthesized finding's suggestion is restored verbatim
+ * A surviving synthesized finding's suggestion is restored verbatim
  * from its pre-synthesis original, matched on file + line + whitespace-
  * normalized message. With no pre-image the synthesized copy is dropped:
  * synthesis output is ungrounded model text, never committable code.
@@ -555,7 +478,7 @@ export function filterToDiffLines(findings, rangesByFile, blockSeverities = []) 
     return { kept, dropped };
 }
 /**
- * R3/KTD2: confidence-model P(true-positive) at/above which a blocker-severity finding
+ * Confidence-model P(true-positive) at/above which a blocker-severity finding
  * counts as proven for the REQUEST_CHANGES gate. This is a different axis
  * from `review.findingThreshold` (P(false-positive) for nit/q suppression)
  * — never reuse that knob. 0.7: high-confidence without demanding
@@ -579,7 +502,7 @@ export function isEffectiveBlocker(f, blockSeverities, floor = P_TRUE_POSITIVE_T
     return typeof f.p !== 'number' || f.p >= floor;
 }
 /**
- * KTD2 — the poster-facing review gate, computed once at report assembly
+ * The poster-facing review gate, computed once at report assembly
  * on linkedFindings (post-adjudication `p`, post-probe `evidence`,
  * secrets-lane `pLive` already carried as `p`) and serialized into
  * code-review.json; posters read `reviewEvent`, never recompute.
@@ -596,7 +519,7 @@ export function computeReviewEvent(findings, blockSeverities, allowRequestChange
         : 'comment';
     return { reviewEvent, provenBlockers, highConfidenceBlockers };
 }
-/** R2 — stable severity order applied before the maxComments cap. */
+/** Stable severity order applied before the maxComments cap. */
 const SEVERITY_RANK = { bug: 0, risk: 1, nit: 2, q: 3 };
 /**
  * Suggestion fence must exceed every backtick run inside the suggestion —
@@ -610,10 +533,10 @@ function suggestionFence(suggestion) {
     return '`'.repeat(Math.max(4, longest + 1));
 }
 /**
- * KTD3 — pre-render the inline review surface: eligibility-filtered
- * (R8's static half — real path, positive integer line), severity-sorted
- * before the maxComments cap so nits can't crowd out bugs (R2), sanitized
- * (R5), suggestion-fenced, each carrying a dedupKey (R10). Posters consume
+ * Pre-render the inline review surface: eligibility-filtered
+ * (the static half of anchor validation — real path, positive integer line), severity-sorted
+ * before the maxComments cap so nits can't crowd out bugs, sanitized,
+ * suggestion-fenced, each carrying a dedupKey. Posters consume
  * `comments` verbatim — dedup + live-diff validation + POST, no render
  * policy. `overflow` is the count of eligible findings past the cap.
  */
@@ -628,7 +551,7 @@ export function renderReviewComments(findings, maxComments = 20, opts = {}) {
         f.line > 0);
     const sorted = [...eligible].sort((a, b) => (SEVERITY_RANK[a.severity] ?? 4) - (SEVERITY_RANK[b.severity] ?? 4));
     const comments = sorted.slice(0, Math.max(0, maxComments)).map((f) => {
-        // R7 / DESIGN 7.2: severity line, message line, optional suggestion, then
+        // DESIGN 7.2: severity line, message line, optional suggestion, then
         // at most one evidence line. GitHub already shows the author and line.
         const severity = sanitizeCommentText(String(f.severity));
         const glyph = SEVERITY_GLYPH[severity];
@@ -636,7 +559,7 @@ export function renderReviewComments(findings, maxComments = 20, opts = {}) {
         const status = f.evidence?.status ?? '';
         const level = PROOF_LEVELS.includes(status) ? status : 'suspected';
         // Sanitize first, then normalize: the same order the legacy body had, so
-        // a legacy comment and this one key to the same message (KTD4).
+        // a legacy comment and this one key to the same message.
         const message = normalizeFindingMessage(sanitizeCommentText(String(f.message ?? ''))) || 'No message.';
         let body = `${INLINE_SENTINEL}\n` +
             `${glyph !== undefined ? `${glyph} ` : ''}**${word}** · ${proofMeter(level)} ${level}\n` +

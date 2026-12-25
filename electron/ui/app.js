@@ -1,4 +1,4 @@
-// Argus desk front end (plan U13, KTD9). Static files plus a data bridge:
+// Argus desk front end. Static files plus a data bridge:
 // Electron's preload exposes `window.argus` today; a later `desk` command can
 // serve these same files with an HTTP bridge. No framework: el() and
 // textContent only, under the unchanged CSP.

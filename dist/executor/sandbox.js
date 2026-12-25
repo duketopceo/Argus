@@ -2,10 +2,10 @@ import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { defaultExec } from '../detect.js';
 /**
- * Docker sandbox for the B.2 probe lane — the security boundary around
+ * Docker sandbox for the probe lane — the security boundary around
  * executing PR-contributed probe code on the consumer's runner.
  *
- * Invariants (KTD2 / R4): no ambient env, no network, read-only root,
+ * Invariants: no ambient env, no network, read-only root,
  * non-root, all capabilities dropped, no-new-privileges, resource + PID
  * limits, `.git` masked inside the container, exactly one writable bind
  * mount (the probes scratch dir), and a wall-clock timeout enforced by
@@ -114,7 +114,7 @@ function containerName(name) {
     return `argus-probe-${process.pid}-${name}`;
 }
 /**
- * The full `docker run` argv (KTD2). Every flag is pinned here — this is the
+ * The full `docker run` argv. Every flag is pinned here — this is the
  * single place the sandbox boundary lives. `name` is the full container name.
  */
 export function buildSandboxArgv(opts, name, checked, gitMode, secretFiles) {
@@ -167,14 +167,14 @@ export function buildSandboxArgv(opts, name, checked, gitMode, secretFiles) {
     '--env', 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', '--env', 'HOME=/tmp', '--env', 'npm_config_cache=/tmp/.npm', opts.image, ...opts.cmd);
     return argv;
 }
-/** Daemon-side kill — the non-ignorable half of the R4 wall-clock bound. */
+/** Daemon-side kill — the non-ignorable half of the wall-clock bound. */
 async function forceRemove(exec, name) {
     await exec('docker', ['rm', '-f', name], 15_000).catch(() => undefined);
 }
 /**
  * Run one command in the hardened container. On timeout the docker client
  * is killed first, then `docker rm -f` guarantees teardown — SIGKILL via
- * the daemon is non-ignorable, which is what makes the R4 wall-clock bound
+ * the daemon is non-ignorable, which is what makes the wall-clock bound
  * real. Path-check and spawn failures return a `exitCode: -1` result
  * carrying the reason; this function never throws past its callers.
  */

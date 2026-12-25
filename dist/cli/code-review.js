@@ -1,4 +1,5 @@
 import { parseInstructions, checkRequestTimeoutMs, parseBudgetSetting, applyBudgetSetting, UNCAPPED_WARNING, resolveBlockSeverities, resolveBatchModel, resolveMaxComments, resolveNitsInline } from '../config.js';
+import { effectiveCodeModel } from '../review-model.js';
 import { setLiveDir, debug } from '../debug.js';
 import { defaultExec } from '../detect.js';
 import { fetchPrMeta, fetchCheckRuns } from '../evidence/ci.js';
@@ -13,6 +14,7 @@ import { runGenerateLane } from '../probe/generate.js';
 import { encodeProbePayload } from '../probe/persist.js';
 import { runProbeLane } from '../probe/queue.js';
 import { classifyHeadBinding, readCheckoutSha, isHeadBindingConclusive } from '../report/manifest.js';
+import { causeFromErrorCode, REVIEW_CAUSE_COPY } from '../report/health.js';
 import { adjudicateFindings } from '../review/adjudicate.js';
 import { planChunks } from '../review/chunks.js';
 import { isReviewProfile, selectLangPacks } from '../review/packs.js';
@@ -29,12 +31,13 @@ import { triagePr, buildTriageState, routeModel, triageAreaSignal } from '../rev
 import { validateFindings, auditOf } from '../review/validate.js';
 import { DecisionClient } from '../vision/decisions.js';
 import { Ledger } from '../vision/ledger.js';
-import { loadFixture, loadLocalDiff, resolveIncrementalBaseline, fetchPrFiles, diffLineRanges, diffLineTexts, buildCodeReviewMessages, CODE_REVIEW_SCHEMA, parseCodeReview, filterToDiffLines, filterRevertNits, buildSynthesisMessages, carryForwardSuggestions, computeReviewEvent, isEffectiveBlocker, renderReviewComments } from './review-shared.js';
+import { loadFixture, loadLocalDiff, resolveIncrementalBaseline, fetchPrFiles, hasUsablePatch, diffLineRanges, diffLineTexts, buildCodeReviewMessages, CODE_REVIEW_SCHEMA, parseCodeReview, filterToDiffLines, filterRevertNits, buildSynthesisMessages, carryForwardSuggestions, computeReviewEvent, isEffectiveBlocker, renderReviewComments } from './review-shared.js';
 import { CODE_REVIEW_USAGE, parseOpenRouterTrace, resolveCheckoutTrust, loadCliConfig, usageError, runNonceFrom, createClient, reportError } from './shared.js';
+import { CliError, toCliError } from '../ui/errors.js';
 import { mkdir } from 'node:fs/promises';
 import { resolve, join, basename } from 'node:path';
 import { parseArgs } from 'node:util';
-export async function cmdCodeReview(args, ctx, deps) {
+export async function cmdCodeReview(args, ctx, deps, internal = {}) {
     const { values } = parseArgs({
         args,
         allowPositionals: true,
@@ -81,8 +84,10 @@ export async function cmdCodeReview(args, ctx, deps) {
         usageError(ctx, 'code-review', '--base cannot be combined with --fixture', 'argus-reviewer code-review --base main');
         return 2;
     }
+    const preloadedReview = internal.preloadedLocalReview;
+    const internalLocalDetail = preloadedReview?.detail;
     // --base reviews the local merge-base..worktree diff with zero GitHub
-    // context (U16). diffBase/ARGUS_DIFF_BASE supply the default base only
+    // context. diffBase/ARGUS_DIFF_BASE supply the default base only
     // when no PR context exists — that config already feeds flow-lane diff
     // invalidation and must not silently hijack a real PR lane.
     const traceRepo = trace?.repo ?? ctx.env.GITHUB_REPOSITORY;
@@ -95,7 +100,7 @@ export async function cmdCodeReview(args, ctx, deps) {
         tracePr !== '' &&
         baseToken !== undefined &&
         baseToken !== '';
-    const localBaseRef = fixtureDir === undefined
+    const localBaseRef = fixtureDir === undefined && preloadedReview === undefined
         ? baseFlag !== undefined && baseFlag !== ''
             ? baseFlag
             : hasPrContext
@@ -104,21 +109,18 @@ export async function cmdCodeReview(args, ctx, deps) {
                     ? configuredBase
                     : undefined
         : undefined;
+    const localBaseLabel = preloadedReview === undefined ? localBaseRef : preloadedReview.baseLabel;
     const repo = fixtureDir !== undefined
         ? basename(fixtureDir)
-        : localBaseRef !== undefined
+        : localBaseRef !== undefined || preloadedReview !== undefined
             ? basename(ctx.cwd)
             : traceRepo;
     // `||` not `??`: the action renders `pr` as "" on issue_comment events
     // (github.event.pull_request.number is empty), and '' is not nullish.
-    const pr = fixtureDir !== undefined || localBaseRef !== undefined ? '0' : tracePr;
+    const pr = fixtureDir !== undefined || localBaseRef !== undefined || preloadedReview !== undefined
+        ? '0'
+        : tracePr;
     const token = baseToken;
-    // ARGUS_CODE_MODEL is an operator surface (workflow/plugin env) and wins
-    // over checkout config — in the untrusted lane it is the only way to pick
-    // the review model, since PR-controlled config never executes.
-    const envCodeModel = ctx.env.ARGUS_CODE_MODEL?.trim();
-    if (envCodeModel !== undefined && envCodeModel !== '')
-        config.code_model = envCodeModel;
     // ARGUS_REVIEW_PROFILES (comma-separated lens names) follows the same
     // operator-env pattern as ARGUS_CODE_MODEL — the only way to pick lenses
     // in the untrusted lane.
@@ -129,7 +131,7 @@ export async function cmdCodeReview(args, ctx, deps) {
             .map((s) => s.trim())
             .filter(isReviewProfile);
     }
-    // ARGUS_REVIEW_LANG_PACKS (1/0) — operator-env lever for U10 language
+    // ARGUS_REVIEW_LANG_PACKS (1/0) — operator-env lever for language
     // rubrics; the only way to flip them in the untrusted lane.
     const envLangPacks = ctx.env.ARGUS_REVIEW_LANG_PACKS?.trim().toLowerCase();
     if (envLangPacks !== undefined && envLangPacks !== '') {
@@ -185,68 +187,84 @@ export async function cmdCodeReview(args, ctx, deps) {
         }
         config.review.requestTimeoutMs = ms;
     }
-    const model = config.code_model ?? config.model;
+    // ARGUS_CODE_MODEL is an operator surface and wins over checkout config;
+    // preflight shares this resolver so it validates the model review runs.
+    const model = effectiveCodeModel(config, ctx.env);
     const runNonce = runNonceFrom(ctx.env);
     debug('code-review', `repo=${repo ?? 'none'} pr=${pr ?? 'none'} model=${model} budget=${config.codeReviewBudgetUsd ?? 'UNCAPPED'}`);
     // Declared before `skip` so the empty-diff skip report can carry the
     // reviewed range; populated after the PR-context guard below.
     let localReview = undefined;
-    const skip = async (reason, extra) => {
-        ctx.out(`code-review: skipping: ${reason}`);
-        stage(`skipped — ${reason}`);
-        const skipped = {
-            ok: true,
-            skipped: true,
-            summary: `Code review skipped: ${reason}`,
-            verdict: 'pass',
-            findings: [],
-            reviewEvent: 'comment',
-            provenBlockers: 0,
-            highConfidenceBlockers: 0,
-            reviewComments: [],
-            commentsOverflow: 0,
-            calls: [],
-            visionCostUsd: 0,
-            tokens: 0,
-            model,
-            budgetExceeded: false,
-            headBinding: classifyHeadBinding(undefined, undefined, fixtureDir !== undefined ? 'fixture' : localBaseRef !== undefined ? 'local' : 'github'),
-            ...(localReview !== undefined && !('error' in localReview)
+    const minimalReport = (reason, outcome, extra) => ({
+        ok: true,
+        skipped: true,
+        summary: `Code review skipped: ${reason}`,
+        verdict: 'pass',
+        findings: [],
+        reviewEvent: 'comment',
+        provenBlockers: 0,
+        highConfidenceBlockers: 0,
+        reviewComments: [],
+        commentsOverflow: 0,
+        calls: [],
+        visionCostUsd: 0,
+        tokens: 0,
+        outcome,
+        model,
+        budgetExceeded: false,
+        headBinding: classifyHeadBinding(undefined, undefined, fixtureDir !== undefined
+            ? 'fixture'
+            : localBaseRef !== undefined || preloadedReview !== undefined
+                ? 'local'
+                : 'github', internalLocalDetail !== undefined ? { localDetail: internalLocalDetail } : {}),
+        ...(extra?.diffRange !== undefined
+            ? { diffRange: extra.diffRange }
+            : localReview !== undefined && !('error' in localReview)
                 ? {
                     diffRange: {
-                        base: localBaseRef,
+                        base: localBaseLabel,
                         baseSha: localReview.meta.baseSha,
                         headSha: localReview.meta.headSha,
                     },
                 }
                 : {}),
-            ...(extra?.reviewedHeadSha !== undefined ? { reviewedHeadSha: extra.reviewedHeadSha } : {}),
-            ...(extra?.incremental !== undefined ? { incremental: extra.incremental } : {}),
-            ...(runNonce !== undefined ? { runNonce } : {}),
-        };
-        await writeAtomicJson(codeReviewPath, skipped);
+        ...(extra?.reviewedHeadSha !== undefined ? { reviewedHeadSha: extra.reviewedHeadSha } : {}),
+        ...(extra?.incremental !== undefined ? { incremental: extra.incremental } : {}),
+        ...(extra?.skipReason !== undefined ? { skipReason: extra.skipReason } : {}),
+        ...(runNonce !== undefined ? { runNonce } : {}),
+    });
+    const skip = async (reason, outcome, extra) => {
+        ctx.out(`code-review: skipping: ${reason}`);
+        stage(`skipped — ${reason}`);
+        await writeAtomicJson(codeReviewPath, minimalReport(reason, outcome, extra));
         return 0;
     };
-    if (fixtureDir === undefined && localBaseRef === undefined) {
+    if (fixtureDir === undefined && localBaseRef === undefined && preloadedReview === undefined) {
         if (!repo || !pr) {
-            return await skip('missing repo/pr in trace; pass --base <ref> or set diffBase to review the local diff');
+            return await skip('missing repo/pr in trace; pass --base <ref> or set diffBase to review the local diff', { outcome: 'did-not-run', cause: 'runtime error' });
         }
         if (!token)
-            return await skip('missing GITHUB_TOKEN');
+            return await skip('missing GITHUB_TOKEN', { outcome: 'did-not-run', cause: 'runtime error' });
     }
     const indexPath = resolve(fixtureDir ?? ctx.cwd, config.indexPath ?? 'argus.index.json');
     const fixture = fixtureDir !== undefined ? await loadFixture(fixtureDir, deps.exec) : undefined;
     if (fixture !== undefined && 'skipped' in fixture) {
-        return await skip(`fixture: ${fixture.skipped}`);
+        return await skip(`fixture: ${fixture.skipped}`, { outcome: 'did-not-run', cause: 'runtime error' });
     }
+    const localExec = deps.exec ?? defaultExec;
+    const localExcludeDirs = [liveDir, reportDir];
     localReview =
-        localBaseRef !== undefined
-            ? await loadLocalDiff(ctx.cwd, localBaseRef, deps.exec ?? defaultExec, {
-                excludeDirs: [liveDir, reportDir],
-            })
-            : undefined;
+        preloadedReview !== undefined
+            ? preloadedReview.result
+            : localBaseRef !== undefined
+                ? await loadLocalDiff(ctx.cwd, localBaseRef, localExec, {
+                    excludeDirs: localExcludeDirs,
+                })
+                : undefined;
     if (localReview !== undefined && 'error' in localReview) {
-        usageError(ctx, 'code-review', localReview.error, `argus-reviewer code-review --base ${localBaseRef}`);
+        usageError(ctx, 'code-review', localReview.error, localBaseRef !== undefined
+            ? `argus-reviewer code-review --base ${localBaseRef}`
+            : 'argus-reviewer code-review');
         return 2;
     }
     // Narrowed: fixture mode sets both; the guards above return early in
@@ -265,7 +283,7 @@ export async function cmdCodeReview(args, ctx, deps) {
     const budget = config.codeReviewBudgetUsd;
     if (budget === undefined)
         ctx.err(UNCAPPED_WARNING);
-    // U10 (issue #22) — org/period caps: the host-shared journal aggregates
+    // Org/period caps (issue #22): the host-shared journal aggregates
     // spend across repos. A capped-out period skips before any model call;
     // an unreadable journal warns and never stops the review.
     const journalDir = resolveJournalDir(config.spendJournalDir, ctx.env, ctx.cwd);
@@ -282,10 +300,10 @@ export async function cmdCodeReview(args, ctx, deps) {
         for (const alert of capsVerdict.alerts)
             ctx.err(`warning: ${alert}`);
         if (capsVerdict.stop !== undefined) {
-            return await skip(capsVerdict.stop);
+            return await skip(capsVerdict.stop, { outcome: 'did-not-run', cause: 'runtime error' }, { skipReason: 'budget-cap' });
         }
     }
-    // PR metadata resolves before the file fetch — U4 needs headSha to verify
+    // PR metadata resolves before the file fetch — the incremental review needs headSha to verify
     // the sticky baseline, and triage/evidence/head-binding reuse the same
     // promise below (fixture/local modes supply it synchronously).
     const prMetaPromise = fixture !== undefined
@@ -293,7 +311,7 @@ export async function cmdCodeReview(args, ctx, deps) {
         : localReview !== undefined
             ? Promise.resolve(localReview.meta)
             : fetchPrMeta(repoName, prNum, ghToken, ctx).catch(() => undefined);
-    // U4 incremental review — PR mode only. A verified sticky baseline swaps
+    // Incremental review — PR mode only. A verified sticky baseline swaps
     // the pulls/files diff for `compare(lastReviewed..head)`; every failure
     // fails closed to the full PR diff with a named reason in the report.
     const prMetaEarly = await prMetaPromise;
@@ -306,9 +324,14 @@ export async function cmdCodeReview(args, ctx, deps) {
             ? await resolveIncrementalBaseline(repoName, prNum, headShaEarly, ghToken, ctx)
             : undefined;
         if (baseline?.kind === 'equal' && headShaEarly !== undefined) {
-            return await skip(`head ${headShaEarly.slice(0, 8)} is unchanged since the last Argus review`, {
+            return await skip(`head ${headShaEarly.slice(0, 8)} is unchanged since the last Argus review`, { outcome: 'skipped-by-design', reason: 'empty diff' }, {
                 reviewedHeadSha: headShaEarly,
-                incremental: { since: baseline.since, commits: 0 },
+                diffRange: {
+                    base: 'last-reviewed',
+                    baseSha: baseline.since ?? headShaEarly,
+                    headSha: headShaEarly,
+                },
+                incremental: { since: baseline.since ?? headShaEarly, commits: 0 },
             });
         }
         if (baseline?.kind === 'incremental') {
@@ -336,22 +359,37 @@ export async function cmdCodeReview(args, ctx, deps) {
                 : Promise.resolve(prFiles),
         readIndex(indexPath),
     ]);
-    if (!allFiles || allFiles.length === 0) {
+    if (allFiles === undefined) {
+        return await skip('could not fetch PR diff', { outcome: 'did-not-run', cause: 'runtime error' }, incremental !== undefined ? { incremental } : undefined);
+    }
+    if (allFiles.length === 0) {
         return await skip(incremental?.since !== undefined
             ? `no file changes since last reviewed head ${incremental.since.slice(0, 8)}`
             : localReview !== undefined
-                ? `no diff vs base ${localBaseRef}`
-                : 'could not fetch PR diff', 
-        // An empty incremental range never advances the baseline marker —
-        // dropped patches on the compare side are indistinguishable from a
-        // genuinely empty range, so the stored SHA stays and the next run
-        // re-verifies.
-        incremental !== undefined ? { incremental } : undefined);
+                ? `no diff vs base ${localBaseLabel}`
+                : 'no reviewable diff', { outcome: 'skipped-by-design', reason: 'empty diff' }, {
+            ...(prMetaEarly?.headSha !== undefined && fixture === undefined && localReview === undefined
+                ? {
+                    reviewedHeadSha: prMetaEarly.headSha,
+                    diffRange: {
+                        base: incremental?.since !== undefined ? 'last-reviewed' : (prMetaEarly.baseRef ?? 'merge-base'),
+                        baseSha: incremental?.since ?? prMetaEarly.baseSha ?? prMetaEarly.headSha,
+                        headSha: prMetaEarly.headSha,
+                    },
+                }
+                : {}),
+            ...(incremental !== undefined ? { incremental } : {}),
+        });
+    }
+    if (fixture === undefined &&
+        localReview === undefined &&
+        !hasUsablePatch(allFiles)) {
+        return await skip(`${allFiles.length} changed file(s) were returned without patch text`, { outcome: 'did-not-run', cause: 'runtime error' }, incremental !== undefined ? { incremental } : undefined);
     }
     stage(fixture !== undefined
         ? `fixture mode — ${allFiles.length} changed file(s) from ${basename(fixtureDir)}`
         : localReview !== undefined
-            ? `local diff - ${allFiles.length} changed file(s) vs ${localBaseRef}`
+            ? `local diff - ${allFiles.length} changed file(s) vs ${localBaseLabel}`
             : incremental?.since !== undefined
                 ? `${allFiles.length} changed file(s) since ${incremental.since.slice(0, 8)}`
                 : `fetched ${allFiles.length} changed file(s)`);
@@ -362,7 +400,13 @@ export async function cmdCodeReview(args, ctx, deps) {
         stage(`excluded ${excluded.length} file(s) by review.exclude`);
     }
     if (files.length === 0) {
-        return await skip(`all ${allFiles.length} changed file(s) match review.exclude`);
+        return await skip(`all ${allFiles.length} changed file(s) match review.exclude`, {
+            outcome: 'did-not-run',
+            cause: 'no reviewable lanes',
+        });
+    }
+    if (fixture === undefined && localReview === undefined && !hasUsablePatch(files)) {
+        return await skip(`${files.length} retained changed file(s) were returned without patch text`, { outcome: 'did-not-run', cause: 'runtime error' }, incremental !== undefined ? { incremental } : undefined);
     }
     const contexts = buildReviewContext(index, files.map((f) => ({ filename: f.filename, previousFilename: f.previous_filename })));
     const attached = Object.keys(contexts).length;
@@ -380,7 +424,7 @@ export async function cmdCodeReview(args, ctx, deps) {
     }
     const plan = planChunks(files, contexts);
     const chunks = plan.map((c) => c.text);
-    // U10 — language rubrics from this chunk's paths (empty when disabled).
+    // Language rubrics from this chunk's paths (empty when disabled).
     const langsForChunk = (i) => config.review.langPacks ? selectLangPacks(plan[i]?.files ?? []) : [];
     debug('code-review', `chunks=${chunks.length} files=${files.length}`);
     // Ledger hoisted past the try: a review that dies after burning model
@@ -388,9 +432,10 @@ export async function cmdCodeReview(args, ctx, deps) {
     // requires the books to survive the crash.
     const ledger = new Ledger(budget);
     let spendJournaled = false;
+    let reportWritten = false;
     try {
-        const client = createClient(deps, config, ctx);
-        // U9 — read-only, index-gated repo-context tools (opt-in). Realtime
+        const client = createClient(deps, config, ctx, internal.apiKey);
+        // Read-only, index-gated repo-context tools (opt-in). Realtime
         // path only: the async Batch API cannot interleave tool turns, so a
         // batched review gets none. `issue_comment` checkouts are base-ref
         // state — the flag makes every tool description disclose it.
@@ -408,11 +453,13 @@ export async function cmdCodeReview(args, ctx, deps) {
         let toolRounds = 0;
         let toolAbort;
         // Checkout SHA still kicks off here — its `git` call overlaps the model
-        // round-trips. prMeta was hoisted above the file fetch for the U4
+        // round-trips. prMeta was hoisted above the file fetch for the incremental
         // baseline check; the same resolved promise feeds evidence + binding.
         const checkoutShaPromise = fixture !== undefined
             ? Promise.resolve(undefined)
-            : readCheckoutSha(ctx.cwd, deps.exec ?? defaultExec);
+            : localReview !== undefined
+                ? Promise.resolve(localReview.meta.headSha === 'unborn' ? undefined : localReview.meta.headSha)
+                : readCheckoutSha(ctx.cwd, deps.exec ?? defaultExec);
         const allFindings = [];
         const allCalls = [];
         let totalTokens = 0;
@@ -431,7 +478,7 @@ export async function cmdCodeReview(args, ctx, deps) {
                 ledger.flagBudgetExceeded();
             }
         };
-        const apiKey = ctx.env.OPENROUTER_API_KEY;
+        const apiKey = internal.apiKey ?? ctx.env.OPENROUTER_API_KEY;
         const decisionClient = config.decisionModel !== undefined && apiKey !== undefined && apiKey !== ''
             ? new DecisionClient({
                 apiKey,
@@ -445,7 +492,7 @@ export async function cmdCodeReview(args, ctx, deps) {
                 }),
             })
             : undefined;
-        // U7 triage lane — one batched confidence-model decide(). 'route' needs the
+        // Triage lane — one batched confidence-model decide(). 'route' needs the
         // signal before chunk review to pick the model tier, so it awaits
         // here; 'annotate' (default) overlaps the decide() round-trip with
         // the chunk loop and resolves before the probe lane below. The confidence model
@@ -594,6 +641,7 @@ export async function cmdCodeReview(args, ctx, deps) {
         // later requires the same count to survive validation, reflection,
         // and adjudication so the summary cannot cite a dropped finding.
         let describedFindings;
+        let invalidResponses = 0;
         let walkthrough;
         for (let i = 0; i < chunks.length; i++) {
             const fromBatch = batched.get(i);
@@ -658,6 +706,8 @@ export async function cmdCodeReview(args, ctx, deps) {
             reviewedChunks.add(i);
             lastModel = response.model;
             const parsed = parseCodeReview(response.content);
+            if (!parsed.valid)
+                invalidResponses += 1;
             const anchored = filterToDiffLines(parsed.findings, diffRanges, blockSeverities);
             droppedUnanchored += anchored.dropped.length;
             recordDrops(anchored.dropped, 'outside-diff');
@@ -702,6 +752,8 @@ export async function cmdCodeReview(args, ctx, deps) {
                 recordSpend(synthResponse.cost);
                 lastModel = synthResponse.model;
                 const parsed = parseCodeReview(synthResponse.content);
+                if (!parsed.valid)
+                    invalidResponses += 1;
                 modelSummary = parsed.summary;
                 modelVerdict = parsed.verdict;
                 finalFindings =
@@ -733,7 +785,7 @@ export async function cmdCodeReview(args, ctx, deps) {
         // derived post-filter and post-union on every path — a filtered-out
         // finding can never flip the gate open (dropped bug -> 'pass') nor
         // leave an inconsistent 'needs_changes' over an empty findings list.
-        // R8: verdict, ok, and reviewEvent describe one finding set, so the
+        // Verdict, ok, and reviewEvent describe one finding set, so the
         // derivation sits AFTER the rules-lane union below — the union is
         // deferred past adjudication so model output can never erase a
         // deterministic hit, and a pre-union verdict would diverge from the
@@ -782,7 +834,7 @@ export async function cmdCodeReview(args, ctx, deps) {
             if (triage !== undefined)
                 stage(triageLine(triage));
         }
-        // U4(b) reflection pass: one batched confidence-model decide() re-reads
+        // Reflection pass: one batched confidence-model decide() re-reads
         // each surviving model finding against its file's patch and drops
         // ungrounded ones. Sequential and before adjudication: dropped findings
         // never reach p-scoring, the rules union, or the probe lane. Any severity
@@ -807,7 +859,7 @@ export async function cmdCodeReview(args, ctx, deps) {
                 (audit.unchecked === true ? ' (reflection unavailable, none dropped)' : '') +
                 (audit.overflow > 0 ? `, +${audit.overflow} over cap` : ''));
         }
-        // U8 finding adjudication — one batched confidence-model noul per synthesized
+        // Finding adjudication — one batched confidence-model noul per synthesized
         // finding. Runs on the model findings only (rules-lane findings carry
         // their own adjudication or severity ceiling) and BEFORE the rules
         // union below so a suppressed nit can never reach a rule record.
@@ -832,18 +884,18 @@ export async function cmdCodeReview(args, ctx, deps) {
                 ...(config.decisionModel !== undefined ? { model: config.decisionModel } : {}),
             })
             : undefined;
-        // B.1 evidence linkage: tag each finding with whether the PR's own CI
+        // Evidence linkage: tag each finding with whether the PR's own CI
         // exercised the implicated path. Post-pass annotation only — evidence
         // never downgrades a finding, and check-run names are sanitized before
         // they reach the comment.
-        // prMeta also carries isFork/authorAssociation/labels — the B.2 probe
+        // prMeta also carries isFork/authorAssociation/labels — the probe
         // lane's fork gate (evidence/gate.ts) consumes them; only headSha feeds
         // evidence linkage here.
         const prMeta = await prMetaPromise;
         const checkoutSha = await checkoutShaPromise;
-        const headBinding = classifyHeadBinding(prMeta?.headSha, checkoutSha, fixture !== undefined ? 'fixture' : localReview !== undefined ? 'local' : 'github');
+        const headBinding = classifyHeadBinding(prMeta?.headSha, checkoutSha, fixture !== undefined ? 'fixture' : localReview !== undefined ? 'local' : 'github', internalLocalDetail !== undefined ? { localDetail: internalLocalDetail } : {});
         stage(`head binding — ${headBinding.status}: ${headBinding.detail}`);
-        // U8 — deterministic ruleset lane: pure rules over the local
+        // Deterministic ruleset lane: pure rules over the local
         // merge-base diff — the PR-files API `patch` omits large/binary
         // files, so the local diff is the complete scan surface. Findings
         // union into finalFindings AFTER the synthesis replacement above so
@@ -854,7 +906,7 @@ export async function cmdCodeReview(args, ctx, deps) {
         let secretsScan;
         let rulesScan;
         const rulesFindings = [];
-        // U4 — an incremental run scans the incremental range, not the whole
+        // An incremental run scans the incremental range, not the whole
         // merge-base diff: already-reviewed commits stay out of scope.
         const scanBaseSha = incremental?.since ?? prMeta?.baseSha;
         if (scanBaseSha !== undefined && config.review.rules.length > 0) {
@@ -923,14 +975,18 @@ export async function cmdCodeReview(args, ctx, deps) {
                 (adj.overflow > 0 ? `, +${adj.overflow} over cap` : ''));
         }
         finalFindings = [...finalFindings, ...rulesFindings];
-        // R8 — verdict/summary derive here, on the post-union set, so they
+        // Verdict/summary derive here, on the post-union set, so they
         // agree with ok/reviewEvent below. Model findings passed
         // validation/capping above; rules findings keep their own audit and
         // severity ceiling (the runner cannot claim `bug` without
         // adjudicated confidence).
         let verdict;
         let summary;
-        if (finalFindings.length === 0) {
+        if (invalidResponses > 0) {
+            summary = `Review incomplete: ${invalidResponses} model response(s) were invalid`;
+            verdict = 'needs_changes';
+        }
+        else if (finalFindings.length === 0) {
             const dropped = droppedUnanchored + droppedReverted;
             summary =
                 dropped > 0
@@ -953,12 +1009,13 @@ export async function cmdCodeReview(args, ctx, deps) {
         if (modelVerdict === verdict &&
             modelSummary !== undefined &&
             describedFindings === finalFindings.length - rulesFindings.length &&
-            !ledger.budgetExceeded) {
+            !ledger.budgetExceeded &&
+            invalidResponses === 0) {
             summary = modelSummary;
             walkthrough = modelSummary;
         }
         // A budget stop leaves the tail of the plan unreviewed; the scope and
-        // summary must say so. Decorations preserve pre-U8 ordering: coverage,
+        // summary must say so. Decorations preserve pre-ruleset-lane ordering: coverage,
         // exclusions, validation drops, budget, head binding.
         if (chunks.length > 1) {
             const coverage = chunksReviewed === chunks.length
@@ -992,10 +1049,10 @@ export async function cmdCodeReview(args, ctx, deps) {
         // anyway since `review` isn't on the untrusted allowlist.
         const maxComments = resolveMaxComments(ctx.env, config);
         const nitsInline = resolveNitsInline(ctx.env, config);
-        // B.2 probe lane: authored tests executed in the Docker sandbox can
+        // Probe lane: authored tests executed in the Docker sandbox can
         // upgrade a not_exercised finding to `reproduced`. Strictly additive —
         // failures degrade to a detail note and the lane never changes verdict,
-        // ok, or the exit code (KTD8). Opt-in via config.sandbox.enabled or the
+        // ok, or the exit code. Opt-in via config.sandbox.enabled or the
         // ARGUS_SANDBOX=1 env flag (enable-only; other values leave config
         // authoritative).
         let probes;
@@ -1037,7 +1094,7 @@ export async function cmdCodeReview(args, ctx, deps) {
                     ledger,
                     budgetUsd: budget,
                     severityGates: blockSeverities,
-                    // U9 — advisory only: a confident adjudicated triage area
+                    // Advisory only: a confident adjudicated triage area
                     // reorders probe candidates toward the flagged subsystem.
                     triageArea: triageAreaSignal(triage),
                     index,
@@ -1065,13 +1122,13 @@ export async function cmdCodeReview(args, ctx, deps) {
                 ctx.err(`code-review probe lane failed: ${e.message}`);
             }
         }
-        // U2 — diff-scoped spec generation: model-authored test leafs under
+        // Diff-scoped spec generation: model-authored test leafs under
         // testsDir, sandbox-validated green on head when the checkout really
         // is the PR head, deposited on a reviewable PR via createFilesPr.
         // Opt-in via --generate-tests or review.generateTests.enabled. Fork
         // PRs are refused inside the lane; like probes it is strictly
         // additive — failures degrade to draft records and never touch the
-        // verdict (KTD8).
+        // verdict.
         let generated;
         const wantGenerate = values['generate-tests'] === true || config.review.generateTests.enabled;
         if (wantGenerate) {
@@ -1121,7 +1178,7 @@ export async function cmdCodeReview(args, ctx, deps) {
                 ctx.err(`code-review generate lane failed: ${e.message}`);
             }
         }
-        // KTD2/KTD3 — the poster-facing surface is computed here, once, on
+        // The poster-facing surface is computed here, once, on
         // linkedFindings (post-probe `evidence`, adjudicated/carried `p`), and
         // serialized: posters read `reviewEvent` and POST `reviewComments`
         // verbatim rather than re-deriving render or gate policy.
@@ -1150,12 +1207,13 @@ export async function cmdCodeReview(args, ctx, deps) {
         if (flooredBlockers > 0) {
             summary += ` (${flooredBlockers} blocking-severity finding(s) below the confidence floor; posted, not gating)`;
         }
-        // E1.U3 — reproduced probes carry serialized source; embed the
+        // Reproduced probes carry serialized source; embed the
         // machine-readable payload so a later `issue_comment` run can persist
         // them without a head checkout. Keyed to the reviewed head sha.
         const persistPayload = encodeProbePayload(probes, headBinding?.intendedSha);
+        const headBindingConclusive = isHeadBindingConclusive(headBinding);
         const report = {
-            ok: !hasBlocker && !ledger.budgetExceeded && isHeadBindingConclusive(headBinding),
+            ok: !hasBlocker && !ledger.budgetExceeded && headBindingConclusive,
             skipped: false,
             summary,
             verdict,
@@ -1199,18 +1257,26 @@ export async function cmdCodeReview(args, ctx, deps) {
             visionCostUsd: totalCost,
             tokens: totalTokens,
             model: lastModel,
+            outcome: ledger.budgetExceeded || invalidResponses > 0 || !headBindingConclusive
+                ? { outcome: 'did-not-run', cause: 'runtime error' }
+                : { outcome: verdict === 'needs_changes' ? 'findings' : 'clean' },
             budgetExceeded: ledger.budgetExceeded,
             headBinding,
-            // U4 — the baseline marker advances only on a completed, uncapped
-            // review; skipped and budget-exceeded runs leave it where it was.
-            ...(fixture === undefined && !ledger.budgetExceeded && headBinding?.intendedSha !== undefined
+            // The baseline marker advances only on a completed, uncapped
+            // review whose checkout binding is conclusive; skipped, inconclusive,
+            // and budget-exceeded runs leave it where it was.
+            ...(fixture === undefined &&
+                !ledger.budgetExceeded &&
+                invalidResponses === 0 &&
+                headBindingConclusive &&
+                headBinding?.intendedSha !== undefined
                 ? { reviewedHeadSha: headBinding.intendedSha }
                 : {}),
             ...(incremental !== undefined ? { incremental } : {}),
             ...(localReview !== undefined
                 ? {
                     diffRange: {
-                        base: localBaseRef,
+                        base: localBaseLabel,
                         baseSha: localReview.meta.baseSha,
                         headSha: localReview.meta.headSha,
                     },
@@ -1232,6 +1298,7 @@ export async function cmdCodeReview(args, ctx, deps) {
             ...(persistPayload !== undefined ? { persistPayload } : {}),
         };
         await writeAtomicJson(codeReviewPath, report);
+        reportWritten = true;
         // Host-shared journal entry (issue #22) — every completed review counts
         // toward the org period caps, including budget-exceeded partial runs.
         appendSpend(journalDir, {
@@ -1249,9 +1316,24 @@ export async function cmdCodeReview(args, ctx, deps) {
         return 0;
     }
     catch (e) {
-        debug('code-review', `failed: ${e.message}`);
-        stage(`failed: ${e.message}`);
-        reportError(ctx, e, 'code-review', 'COMMAND_FAILED');
+        const err = toCliError(e, 'COMMAND_FAILED');
+        const rawCode = e?.code;
+        const cause = causeFromErrorCode(typeof rawCode === 'string' ? rawCode : err.code);
+        const copy = REVIEW_CAUSE_COPY[cause];
+        debug('code-review', `failed: did-not-run: ${copy.label} (code=${err.code})`);
+        stage(`failed: did-not-run: ${copy.label}`);
+        if (!reportWritten) {
+            try {
+                await writeAtomicJson(codeReviewPath, minimalReport(`review did not run: ${copy.label}`, { outcome: 'did-not-run', cause }));
+            }
+            catch (writeError) {
+                const writeErr = toCliError(writeError, 'COMMAND_FAILED');
+                debug('code-review', `failure report write failed (code=${writeErr.code})`);
+                stage('failure report write failed');
+            }
+        }
+        const reported = e instanceof CliError ? e : new CliError(err.code, copy.label, { fix: copy.hint });
+        reportError(ctx, reported, 'code-review', 'COMMAND_FAILED');
         return 1;
     }
     finally {

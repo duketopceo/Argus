@@ -6,8 +6,8 @@ interface Ctx {
 }
 
 /**
- * `@argus persist` — reproduced probes become regression tests (roadmap
- * E1.U3). Probe files are written transiently and deleted during review,
+ * `@argus persist` — reproduced probes become regression tests.
+ * Probe files are written transiently and deleted during review,
  * so `reproduced` records carry their source + suggested path in
  * code-review.json. The sticky comment embeds them as a base64 HTML-comment
  * payload (`PERSIST_MARKER`) — a later `issue_comment` run on a base-only

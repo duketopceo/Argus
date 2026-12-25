@@ -154,6 +154,7 @@ export function classifyHeadBinding(
   intendedSha: string | undefined,
   checkoutSha: string | undefined,
   source: HeadSource,
+  opts: { localDetail?: string } = {},
 ): HeadBinding {
   if (source === 'fixture') {
     return {
@@ -170,7 +171,7 @@ export function classifyHeadBinding(
       checkoutSha,
       status: 'not_applicable',
       source,
-      detail: 'local diff is bound to the working tree, not a pushed head',
+      detail: opts.localDetail ?? 'local diff is bound to the working tree, not a pushed head',
     }
   }
   if (intendedSha === undefined || intendedSha === '') {

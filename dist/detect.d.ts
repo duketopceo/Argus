@@ -31,6 +31,7 @@ env?: Record<string, string>,
  */
 opts?: {
     baseEnv?: Record<string, string>;
+    stdin?: string;
 }) => Promise<ExecResult>;
 export declare const defaultExec: ExecFn;
 export type ProbeFn = (url: string, timeoutMs: number) => Promise<boolean>;
@@ -65,6 +66,8 @@ export interface DetectOptions {
     exec?: ExecFn;
     home?: string;
     probe?: ProbeFn;
+    /** Allowlisted child environment for the gh auth probe (onboarding paths). */
+    ghBaseEnv?: Record<string, string>;
 }
 /**
  * Resolve the Agent Zero instance URL the same way the `a0` CLI does:

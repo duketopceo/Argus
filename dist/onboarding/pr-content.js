@@ -24,7 +24,27 @@ export function validateBranch(branch) {
     return undefined;
 }
 export function renderPrBody(input) {
-    const { repo, budgetUsd, paths, webBase = 'https://github.com' } = input;
+    const { repo, budgetUsd, paths, webBase = 'https://github.com', onboarding } = input;
+    const reviewLine = '- [ ] Review the workflow files above. They use `pull_request` (never `pull_request_target`), `persist-credentials: false`, a pinned action SHA and least-privilege `permissions`.';
+    const secretSection = onboarding?.secretConfigured
+        ? `### Repository secret
+
+- [x] \`OPENROUTER_API_KEY\` repository secret ${onboarding.secretWritten
+            ? 'configured by the interactive `argus-reviewer init --pr` flow.'
+            : 'already configured; the interactive `argus-reviewer init --pr` flow left it unchanged.'}
+${reviewLine}
+- [ ] Local shell runs still need their own \`OPENROUTER_API_KEY\` from https://openrouter.ai/settings/keys.`
+        : `### Before merging: add the secret
+
+- [ ] Add \`OPENROUTER_API_KEY\` as a repository secret: ${webBase}/${repo}/settings/secrets/actions/new?name=OPENROUTER_API_KEY
+  - Or from your own terminal: \`gh secret set OPENROUTER_API_KEY --repo ${repo}\`
+${reviewLine}`;
+    const rotationKey = onboarding?.keySource === 'minted' ? 'minted key' : 'key';
+    const rotation = onboarding?.secretWritten === true &&
+        (onboarding.keySource === 'minted' || onboarding.expiresAt !== undefined)
+        ? `
+- [ ] Rotate the ${rotationKey}${onboarding.expiresAt !== undefined ? ` before ${onboarding.expiresAt}` : ''} by minting a new key in OpenRouter and replacing the repository secret and local shell key.`
+        : '';
     return `## Add Argus reviewer
 
 This PR adds a review-only [Argus](https://github.com/duketopceo/Argus) setup. Nothing runs until it is merged.
@@ -33,13 +53,9 @@ This PR adds a review-only [Argus](https://github.com/duketopceo/Argus) setup. N
 
 ${paths.map((p) => `- \`${p}\``).join('\n')}
 
-### Before merging: add the secret
+${secretSection}${rotation}
 
-- [ ] Add \`OPENROUTER_API_KEY\` as a repository secret: ${webBase}/${repo}/settings/secrets/actions/new?name=OPENROUTER_API_KEY
-  - Or from your own terminal: \`gh secret set OPENROUTER_API_KEY --repo ${repo}\`
-- [ ] Review the workflow files above. They use \`pull_request\` (never \`pull_request_target\`), \`persist-credentials: false\`, a pinned action SHA and least-privilege \`permissions\`.
-
-Argus never sees your key. It is your OpenRouter key (BYOK) and it stays in your repository secrets. The command that opened this PR did not read it.
+Hosted Argus App and Worker never hold, see, proxy, or log your OpenRouter key. The local CLI reads the key for terminal setup checks and reviews; an existing shell key stays in your shell environment; a minted key is held in memory and persists only as a repository secret after confirmation. After confirmation, the local CLI sends the key to \`gh\` over stdin only.
 
 ### What runs and what it costs
 

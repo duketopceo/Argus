@@ -1,7 +1,7 @@
 import { type LaneStatus, type RunManifest } from '../report/manifest.js';
 import type { Styler } from './style.js';
 /**
- * End-of-run summary block for `run` and `verify` (R13, DESIGN.md 7.7), in
+ * End-of-run summary block for `run` and `verify` (DESIGN.md 7.7), in
  * the same grammar as the PR comment: verdict line, one row per lane, then
  * total spend against budget and the report path.
  *

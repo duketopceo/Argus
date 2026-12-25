@@ -3,7 +3,7 @@ import { type BudgetSummary, type CacheSummary, type HeadBinding, type LaneId, t
  * Manifest → view model. One contract for the three evidence surfaces —
  * sticky PR comment, TUI, and Electron dashboard — so lane names, status
  * labels, model/cost fields, and head identity agree by construction, not
- * by convention (R15, AE-C).
+ * by convention.
  *
  * Everything here is a pure function over an already-parsed RunManifest:
  * no fs, no fetch — the collector owns reading, this owns shaping.

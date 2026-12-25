@@ -31,7 +31,7 @@ export interface VerifyResult {
  */
 export declare function runVerify(input: VerifyInput): Promise<VerifyResult>;
 /**
- * Write the offline HTML evidence report (U14) beside run-manifest.json.
+ * Write the offline HTML evidence report beside run-manifest.json.
  * Lane reports are read only when the manifest points at them: a runner that
  * threw leaves `reportPath` unset, and its stale file must not reach the
  * report (same contract as the manifest's own reads).
