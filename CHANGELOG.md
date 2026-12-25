@@ -34,7 +34,9 @@ prepared but never published.
 - **Review policy in the repository** — a `REVIEW.md` in the root sets review
   profiles, per-path rules and a rubric. Argus reads it only from the base
   commit, so a pull request cannot loosen its own rules. The report records a
-  hash of the policy, and `argus-reviewer protocol show` prints it (#238).
+  hash of the policy, and `argus-reviewer protocol show` prints it. Workflows
+  written by `init` pin an earlier action that ignores `REVIEW.md`, so they get
+  this once the pin moves (#238).
 - **Language review packs** — each review prompt gets extra rules for the
   languages in the diff. On by default; `review.langPacks: false` or
   `ARGUS_REVIEW_LANG_PACKS=0` turns them off (#204).
@@ -111,7 +113,8 @@ prepared but never published.
   yours is ordinary prose or was written for another tool, the review stops with
   `CONFIG_INVALID` before any model call. Rename the file, or put the text
   under a `## Rubric` heading, change its other `##` headings to `###`, and keep
-  it under 20,000 characters (#238).
+  it under 20,000 characters. Merge that fix into the base branch first; open
+  pull requests may then need to merge or rebase to pick it up (#238).
 - **`verify` exit code** — a review that did not run now counts as failed, even
   when the flow or app lane passes. This includes a pull request where every
   changed file matches `review.exclude`, such as a lockfile-only change (#236).
