@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /**
- * Test-harness detection + result classification for the B.2 probe lane
- * (KTD3). v1 is deliberately Node-only: vitest, jest, and `node --test`.
+ * Test-harness detection + result classification for the probe lane.
+ * v1 is deliberately Node-only: vitest, jest, and `node --test`.
  *
  * Two implementation details carry the weight:
  *  - Positional file args are *filters* intersected with the consumer's

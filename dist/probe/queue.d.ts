@@ -10,12 +10,12 @@ import type { Ledger } from '../vision/ledger.js';
 import type { TriageAreaSignal } from '../review/triage.js';
 import { type ProbeOutcome } from './harness.js';
 /**
- * The B.2 probe lane (U4). Called after `linkFindings` inside `code-review`.
+ * The probe lane. Called after `linkFindings` inside `code-review`.
  * Selects `not_exercised` blocking-severity findings, authors one probe each,
  * runs it in the sandbox against head AND a merge-base worktree, and upgrades
- * evidence to `reproduced` only on fail-head ∧ clean-base (KTD6). Everything
+ * evidence to `reproduced` only on fail-head ∧ clean-base. Everything
  * else leaves the finding untouched — additive evidence only, never a new
- * failure surface (KTD8): every error path degrades to a probe record or a
+ * failure surface: every error path degrades to a probe record or a
  * debug note, and the queue never changes verdict, ok, or exit code.
  *
  * Trust note: for `pull_request` events the config file ships in the PR's
@@ -83,7 +83,7 @@ export interface ProbeLaneOptions {
     /** Configured blocking severities — the queue only admits those. */
     severityGates: string[];
     index: RepoIndex | undefined;
-    /** U9 — triage top_risk_area; advisory reorder of probe candidates. */
+    /** Triage top_risk_area; advisory reorder of probe candidates. */
     triageArea?: TriageAreaSignal | undefined;
     /** Report sink — authored probe CallCosts are pushed here for the report. */
     calls?: CallCost[] | undefined;

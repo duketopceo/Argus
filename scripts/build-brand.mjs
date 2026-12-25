@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Brand asset exports from hand-authored SVG masters (plan KTD6, unit U7).
+// Brand asset exports from hand-authored SVG masters.
 //
 // Masters live under assets/brand/src/ and draw in `currentColor` on a
 // 24-unit grid (marks) or in font units (wordmark, lockup). This script
@@ -11,19 +11,19 @@
 //   mark-<px>-<theme>.png   marks only, at 16/32/64/256 px; each size uses
 //                           the optical master drawn for it
 //   lockup-64-<theme>.png   lockups only, 64 px tall
-//   glyphs.svg              sprite of every src/glyphs/ master (unit U8), one
+//   glyphs.svg              sprite of every src/glyphs/ master, one
 //                           <symbol> per glyph with the master's file stem as
 //                           its id (status-passed, proof-2, severity-q, lane-a0)
-//   chrome.svg              sprite of every src/chrome/ master (unit U9, DESIGN.md
+//   chrome.svg              sprite of every src/chrome/ master (DESIGN.md
 //                           A7): the UI chrome icons, id = file stem (refresh,
 //                           chevron-down, …), drawn from lines and rectangles
 //
-//   empty/<name>-<theme>.svg  empty-state illustrations (unit U9, DESIGN.md
+//   empty/<name>-<theme>.svg  empty-state illustrations (DESIGN.md
 //                           A13), 160x120. Masters carry the two light-theme
 //                           tones (ink-3, accent); the dark export swaps them
 //                           for the dark tokens.
 //
-//   icons/                  app icon and favicons (unit U10, DESIGN.md A8/A9)
+//   icons/                  app icon and favicons (DESIGN.md A8/A9)
 //                           from the full-color masters in src/icons/:
 //     app-icon-<px>.png     16-1024; 16 and 32 use the app-icon-16 optical master
 //     app-icon.ico          16, 32, 48, 256 (PNG entries)
@@ -32,7 +32,7 @@
 //     favicon-32.png, apple-touch-icon.png (180), icon-512.png,
 //     icon-maskable-512.png
 //
-// It also writes src/report/brand-assets.generated.ts (unit U14): the HTML
+// It also writes src/report/brand-assets.generated.ts: the HTML
 // evidence report's inline assets (tokens.css, the upright WOFF2 subsets as
 // data URIs, the glyph sprite, the chrome icons it uses, two empty states and
 // the mark), so they compile into dist/ and a packed install renders the
@@ -56,6 +56,7 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Resvg } from '@resvg/resvg-js'
 import { optimize } from 'svgo'
+import { readEyeMotionCss } from './build-eye-motion.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const SRC_DIR = 'assets/brand/src'
@@ -139,6 +140,13 @@ function colorize(svg, hex) {
   return svg.replaceAll('currentColor', hex)
 }
 
+/** Inline the generated eye motion only in full-mark exports. */
+function withMotion(svg, css) {
+  const at = svg.lastIndexOf('</svg>')
+  if (at === -1) throw new Error('mark export has no closing svg tag')
+  return `${svg.slice(0, at)}<style>${css}</style>${svg.slice(at)}`
+}
+
 function renderPng(svg, fit) {
   return Buffer.from(
     new Resvg(svg, { fitTo: fit, font: { loadSystemFonts: false } }).render().asPng(),
@@ -157,7 +165,11 @@ const kindOf = (rel) => {
  * Build every export in memory. Returns a Map of path (relative to
  * assets/brand/export/) to Buffer, in a stable order.
  */
-export function buildBrand(masters = readMasters(), colors = readThemeColors()) {
+export function buildBrand(
+  masters = readMasters(),
+  colors = readThemeColors(),
+  motionCss = readEyeMotionCss(),
+) {
   const files = new Map()
   const optimized = new Map()
   const glyphs = masters.filter((m) => m.rel.startsWith(GLYPH_PREFIX))
@@ -169,10 +181,11 @@ export function buildBrand(masters = readMasters(), colors = readThemeColors()) 
     const opt = svgoOptimize(svg)
     optimized.set(rel, opt)
     const stem = rel.replace(/\.svg$/, '')
-    files.set(`${stem}.svg`, Buffer.from(opt))
+    const out = rel === 'mark.svg' ? withMotion(opt, motionCss) : opt
+    files.set(`${stem}.svg`, Buffer.from(out))
     const role = kindOf(rel) === 'mark' ? 'accent' : 'ink'
     for (const theme of THEMES)
-      files.set(`${stem}-${theme}.svg`, Buffer.from(colorize(opt, colors[theme][role])))
+      files.set(`${stem}-${theme}.svg`, Buffer.from(colorize(out, colors[theme][role])))
   }
   for (const rel of optimized.keys()) {
     const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : ''
@@ -321,7 +334,7 @@ export function buildGlyphSprite(glyphs, prefix = GLYPH_PREFIX) {
   return `<svg xmlns="http://www.w3.org/2000/svg">${symbols.join('')}</svg>\n`
 }
 
-// ---- HTML evidence report assets (U14) --------------------------------------
+// ---- HTML evidence report assets --------------------------------------
 
 export const REPORT_ASSETS_PATH = 'src/report/brand-assets.generated.ts'
 /** Chrome icons the report draws (copy buttons, run link). */
@@ -372,18 +385,19 @@ export function buildReportAssets(files = buildBrand(), root = ROOT) {
   const lit = (v) => JSON.stringify(v)
   return [
     '// Generated by scripts/build-brand.mjs (npm run brand). Do not edit by hand.',
-    '// Inline assets for the HTML evidence report (src/report/html.ts, plan U14).',
+    '// Inline assets for the HTML evidence report (src/report/html.ts).',
     '',
     `export const TOKENS_CSS = ${lit(tokens.trim())}`,
     '',
     `export const FONT_FACES_CSS = ${lit(inlineFontFaces(root))}`,
     '',
-    '/** <symbol> elements: every glyph (U8) plus the chrome icons the report uses (U9). */',
+    '/** <symbol> elements: every glyph plus the chrome icons the report uses. */',
     `export const SPRITE_SYMBOLS = ${lit(glyphs + chrome)}`,
     '',
     `export const EMPTY_STATES: Record<string, { light: string; dark: string }> = ${lit(empty)}`,
     '',
-    `export const MARK_SVG = ${lit(text('mark.svg'))}`,
+    '/** The still 24 px mark: the report header is far below the 48 px where the mark may move. */',
+    `export const MARK_SVG = ${lit(text('mark-24.svg'))}`,
     '',
   ].join('\n')
 }

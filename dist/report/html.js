@@ -3,7 +3,7 @@ import { findingsOf, laneProof, manifestDuration, manifestRow, plural, verdictLe
 import { emptyLane, LANE_IDS } from './manifest.js';
 import { formatUsd, isLaneManifest, isRunManifest, laneView, maskSecrets, PROOF_LEVELS, SEVERITIES, SEVERITY_LABEL, shortSha, STATUS_GLYPH, } from './viewmodel.js';
 /**
- * Offline HTML evidence report (plan U14, R22; DESIGN.md 7.6, A17).
+ * Offline HTML evidence report (DESIGN.md 7.6, A17).
  *
  * One self-contained `report.html` beside `run-manifest.json`: verdict,
  * lanes, findings, flow timeline, heals and spend ledger. Every asset is

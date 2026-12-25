@@ -133,7 +133,7 @@ const SCAN_DIFF_CAP_BYTES = 64 * 1024 * 1024;
  */
 const UNSAFE_PATH_RE = /[\n\r\u2028\u2029]/;
 /**
- * U7 — synthesize a unified diff treating every walked file as new
+ * Synthesize a unified diff treating every walked file as new
  * (`--- /dev/null` / `+++ b/`), so the deterministic lanes (rules,
  * secrets) can consume a plain tree the way they consume a PR diff.
  * Emitting the diff ourselves means headers are always `b/` and never

@@ -41,6 +41,12 @@ const {
   extractSuggestion,
   inlineDedupKey,
   sanitizeCommentText,
+  REVIEW_HEALTH_CONTEXT,
+  REVIEW_FINDINGS_CONTEXT,
+  REVIEW_CAUSE_COPY,
+  normalizeReviewOutcomeRecord,
+  classifyReviewHealth,
+  completedOutcomeOf,
 } = require('./parity.cjs')
 
 function formatDuration(ms) {
@@ -48,7 +54,7 @@ function formatDuration(ms) {
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
-/** Status is always glyph plus lowercase word (R2). */
+/** Status is always glyph plus lowercase word. */
 function statusText(status) {
   return `${STATUS_GLYPH[status]} ${status}`
 }
@@ -132,6 +138,17 @@ function manifestLaneRows(manifest, codeReview) {
     if (lane.selected !== true) {
       return { lane: lane.lane, status: 'skipped', result: 'not selected', proof: null, spend: '' }
     }
+    if (lane.lane === 'review' && codeReview?.skipped === true) {
+      const p = skipPresentation(codeReview)
+      return {
+        lane: lane.lane,
+        status: p.status,
+        statusLabel: p.statusLabel,
+        result: p.result,
+        proof: p.proof,
+        spend: '',
+      }
+    }
     const usage = lane.usage || {}
     return {
       lane: lane.lane,
@@ -145,12 +162,43 @@ function manifestLaneRows(manifest, codeReview) {
 
 /** Review-lane row synthesized from code-review.json when no manifest exists.
  *  A missing report means the review step crashed: failed, never skipped. */
+function skipPresentation(codeReview) {
+  const record = normalizeReviewOutcomeRecord(codeReview?.outcome)
+  if (record && record.outcome === 'did-not-run') {
+    const copy = REVIEW_CAUSE_COPY[record.cause]
+    return {
+      status: 'unavailable',
+      statusLabel: `${STATUS_GLYPH.unavailable} did not run`,
+      result: `did not run · ${copy.label}`,
+      proof: 'none',
+      line: `${STATUS_GLYPH.unavailable} **did not run:** ${copy.label}. Fix: ${copy.hint}.`,
+    }
+  }
+  if (record && record.outcome === 'skipped-by-design') {
+    return {
+      status: 'skipped',
+      statusLabel: `${STATUS_GLYPH.skipped} skipped by design`,
+      result: `skipped by design · ${record.reason}`,
+      proof: null,
+      line: `${STATUS_GLYPH.skipped} **Skipped by design:** ${record.reason}.`,
+    }
+  }
+  return {
+    status: 'skipped',
+    statusLabel: statusText('skipped'),
+    result: codeReview?.summary ?? 'skipped',
+    proof: null,
+    line: `Code review skipped: ${cell(codeReview?.summary, 300)}`,
+  }
+}
+
 function reviewLaneRow(codeReview) {
   if (!codeReview) {
     return { lane: 'review', status: 'failed', result: 'no code-review.json', proof: 'none', spend: '' }
   }
   if (codeReview.skipped) {
-    return { lane: 'review', status: 'skipped', result: codeReview.summary ?? 'skipped', proof: null, spend: '' }
+    const p = skipPresentation(codeReview)
+    return { lane: 'review', status: p.status, statusLabel: p.statusLabel, result: p.result, proof: p.proof, spend: '' }
   }
   const status = codeReview.ok === true ? 'passed' : 'failed'
   return {
@@ -183,7 +231,7 @@ function flowLaneRow(report) {
   }
 }
 
-// --- the one layout (R6) ---------------------------------------------------------
+// --- the one layout ---------------------------------------------------------
 // header, verdict line, lane table, findings summary, folds, footer. Every
 // body below is this layout with different parts; the first screen stays
 // within 12 lines before the first fold.
@@ -191,7 +239,7 @@ function flowLaneRow(report) {
 function laneTable(rows) {
   const lines = ['| Status | Lane | Result | Proof | Spend |', '|---|---|---|---|--:|']
   for (const r of rows) {
-    lines.push(`| ${statusText(r.status)} | ${cell(r.lane)} | ${cell(r.result)} | ${proofText(r.proof)} | ${r.spend} |`)
+    lines.push(`| ${r.statusLabel ?? statusText(r.status)} | ${cell(r.lane)} | ${cell(r.result)} | ${proofText(r.proof)} | ${r.spend} |`)
   }
   return lines
 }
@@ -219,7 +267,7 @@ function verdictLine({ rows, codeReview, headSha, binding, costUsd, durationMs }
   const bits = [verdictLead(rows, codeReview)]
   if (typeof headSha === 'string' && headSha !== '') bits.push(`head ${code(headSha.slice(0, 7))}`)
   if (binding && binding.status === 'mismatch') bits.push('head binding mismatch')
-  // U4 — a verified incremental run names its range: "2 commits since abc1234".
+  // A verified incremental run names its range: "2 commits since abc1234".
   const inc = codeReview && codeReview.incremental
   if (inc && typeof inc.since === 'string' && inc.since !== '') {
     bits.push(
@@ -237,7 +285,7 @@ const NO_REVIEW_ATTACHED = 'No code review report is attached to this run.'
 
 function findingsLine(codeReview, missing = NO_REVIEW_REPORT) {
   if (!codeReview) return missing
-  if (codeReview.skipped) return `Code review skipped: ${cell(codeReview.summary, 300)}`
+  if (codeReview.skipped) return skipPresentation(codeReview).line
   const findings = findingsOf(codeReview)
   const sev = { bug: 0, risk: 0, nit: 0, q: 0 }
   for (const f of findings) if (Object.hasOwn(sev, f.severity)) sev[f.severity] += 1
@@ -247,8 +295,8 @@ function findingsLine(codeReview, missing = NO_REVIEW_REPORT) {
     `${SEVERITY_GLYPH.nit} ${plural(sev.nit, 'nit')}`,
   ]
   if (sev.q > 0) parts.push(`${SEVERITY_GLYPH.q} ${plural(sev.q, 'question')}`)
-  // p alone is never proof: high-confidence is counted apart from reproduced
-  // (KTD2). Serialized counts win; the recount serves older reports and
+  // p alone is never proof: high-confidence is counted apart from reproduced.
+  // Serialized counts win; the recount serves older reports and
   // P_FALLBACK_GATE must match P_TRUE_POSITIVE_THRESHOLD in src/cli.ts.
   const confident =
     typeof codeReview.highConfidenceBlockers === 'number'
@@ -295,7 +343,7 @@ function footer(meta, runUrl) {
   const bits = [`Argus ${meta.version ?? packageVersion()}`]
   const url = runUrl ?? meta.runUrl
   if (url) bits.push(`[workflow run and evidence](${url})`)
-  // U14 (KTD12, Q13): name where report.html sits in the consumer's upload.
+  // Name where report.html sits in the consumer's upload.
   if (meta.reportHtml) bits.push(`report ${code(meta.reportHtml)} in the run artifacts`)
   bits.push('self-hosted, BYOK')
   return `<sub>${bits.join(' · ')}</sub>`
@@ -305,11 +353,11 @@ function packageVersion() {
   return require('../package.json').version
 }
 
-/** KTD12: the comment budget (DESIGN.md 10), well under GitHub's 65,536-char cap. */
+/** The comment budget (DESIGN.md 10), well under GitHub's 65,536-char cap. */
 const COMMENT_BUDGET_BYTES = 20 * 1024
 
-/** Fold keys in the order they collapse when a body is over budget (KTD12),
- *  then the remaining folds so the post never fails on length (R10). */
+/** Fold keys in the order they collapse when a body is over budget,
+ *  then the remaining folds so the post never fails on length. */
 const COLLAPSE_ORDER = ['diagnostics', 'nits', 'spend', 'heals', 'findings', 'explore', 'tests']
 
 /** One-line pointer that replaces a collapsed fold. Lines in `keep` (the
@@ -348,7 +396,7 @@ function layout({ status, verdict, rows, summary, folds, meta, runUrl, walkthrou
       else fold(lines, title, body)
     }
     lines.push(footer(meta, runUrl))
-    // U4 — the incremental baseline marker rides inside the budget so the
+    // The incremental baseline marker rides inside the budget so the
     // collapse loop accounts for it. Emitted only from a completed review's
     // reviewedHeadSha (40-hex gate: a tampered report cannot plant text).
     const marker =
@@ -423,7 +471,7 @@ function findingsFold(codeReview, inlinePlan) {
     body.push(`*${plural(inlinePlan.dropped, 'inline comment')} not posted: ${reasons.join(', ')}.*`)
     body.push('')
   }
-  // E1.U3: reproduced probes render copy-pasteable source plus the payload
+  // Reproduced probes render copy-pasteable source plus the payload
   // `@argus persist` parses back. Bounded (2 probes, 8KB each) and fenced;
   // ``` runs inside the source are flattened so it can't break the fence.
   const persistable = (codeReview.probes ?? []).filter(
@@ -543,7 +591,7 @@ const CAPTURE_LABEL = {
   'request-failed': 'failed request',
 }
 
-// U4a exploratory lane: observed runtime anomalies from the browser session.
+// Exploratory lane: observed runtime anomalies from the browser session.
 // Evidence only; captures never change the verdict.
 function exploreFold(report) {
   const explore = report.explore
@@ -718,7 +766,7 @@ function diagnosticsFold(manifest, report, codeReview) {
       }
     }
     // Evidence links that could not conclude (no repo index, CI unreachable):
-    // one line per distinct reason instead of one per finding (U6).
+    // one line per distinct reason instead of one per finding.
     const inconclusive = new Map()
     for (const f of findingsOf(codeReview)) {
       if (f.evidence?.status !== 'inconclusive' || !f.evidence.detail) continue
@@ -750,7 +798,7 @@ function diagnosticsFold(manifest, report, codeReview) {
         )
       }
     }
-    // U8 ruleset-lane audit: per-rule hit counts; failures degrade open.
+    // Ruleset-lane audit: per-rule hit counts; failures degrade open.
     const rs = codeReview.rulesScan
     if (rs) {
       if (typeof rs.skipped === 'string') {
@@ -767,7 +815,7 @@ function diagnosticsFold(manifest, report, codeReview) {
         )
       }
     }
-    // U8 adjudication audit: shows what the confidence model removed.
+    // Adjudication audit: shows what the confidence model removed.
     const fa = codeReview.findingAdjudication
     if (fa && Array.isArray(fa.records)) {
       if (fa.unadjudicated === true) {
@@ -791,26 +839,59 @@ function diagnosticsFold(manifest, report, codeReview) {
 // --- bodies ----------------------------------------------------------------------
 
 function renderMissingKeyBody(meta = {}) {
+  const copy = REVIEW_CAUSE_COPY['missing key']
   return layout({
-    status: statusText('skipped'),
+    status: `${STATUS_GLYPH.unavailable} did not run`,
     verdict:
-      '**Not run:** `OPENROUTER_API_KEY` is not configured, so no lane ran. This status is neutral, not a failure.',
-    rows: MANIFEST_LANE_ORDER.map((lane) => ({ lane, status: 'skipped', result: 'no API key', proof: null, spend: '' })),
-    summary:
-      'Fix: add the key as a repository secret, then re-run the workflow: `gh secret set OPENROUTER_API_KEY`',
+      `**${copy.label}:** \`OPENROUTER_API_KEY\` is not configured, so no lane ran. Fix: ${copy.hint}.`,
+    rows: MANIFEST_LANE_ORDER.map((lane) => ({
+      lane,
+      status: 'unavailable',
+      statusLabel: `${STATUS_GLYPH.unavailable} did not run`,
+      result: `did not run · ${copy.label}`,
+      proof: 'none',
+      spend: '',
+    })),
+    summary: `Fix: ${copy.hint}: \`gh secret set OPENROUTER_API_KEY\``,
+    folds: [],
+    meta,
+  })
+}
+
+function renderDisabledBody(meta = {}) {
+  return layout({
+    status: `${STATUS_GLYPH.skipped} skipped by design`,
+    verdict:
+      '**Skipped by design:** Argus is disabled for this workflow (`enabled: false`). No review ran.',
+    rows: MANIFEST_LANE_ORDER.map((lane) => ({
+      lane,
+      status: 'skipped',
+      statusLabel: `${STATUS_GLYPH.skipped} skipped by design`,
+      result: 'skipped by design · disabled',
+      proof: null,
+      spend: '',
+    })),
+    summary: 'Set the workflow `enabled` input to true to run Argus.',
     folds: [],
     meta,
   })
 }
 
 function renderNoReportBody(reportDir, runUrl, meta = {}) {
+  const copy = REVIEW_CAUSE_COPY['stale or missing report']
   return layout({
-    status: statusText('failed'),
+    status: `${STATUS_GLYPH.unavailable} did not run`,
     verdict:
-      `**No report:** the run step produced no \`run.json\` under ${code(reportDir)}. ` +
-      'The commit status fails closed.',
-    rows: [{ lane: 'flow', status: 'failed', result: 'no run.json', proof: 'none', spend: '' }],
-    summary: 'Check the action logs before merging.',
+      `**${copy.label}:** the run step produced no \`run.json\` under ${code(reportDir)}. Fix: ${copy.hint}.`,
+    rows: [{
+      lane: 'flow',
+      status: 'unavailable',
+      statusLabel: `${STATUS_GLYPH.unavailable} did not run`,
+      result: `did not run · ${copy.label}`,
+      proof: 'none',
+      spend: '',
+    }],
+    summary: `Fix: ${copy.hint}. Check the action logs before merging.`,
     folds: [],
     meta,
     runUrl,
@@ -921,7 +1002,7 @@ function renderReviewOnlyBody(codeReview, runUrl, ok, inlinePlan, manifest, meta
   })
 }
 
-// --- manifest states (R11) -------------------------------------------------------
+// --- manifest states -------------------------------------------------------
 // A manifest is ok, missing, unreadable (did not parse or failed validation)
 // or stale (bound to another head or another run). Each degraded state is
 // named in the comment with a fix; a stale one shows both SHAs.
@@ -1023,6 +1104,7 @@ function staleEvidenceNotice(file) {
  */
 function renderSticky(ev, baseMeta = {}) {
   const runUrl = ev.runUrl
+  if (ev.disabled) return renderDisabledBody({ ...baseMeta, runUrl })
   if (!ev.hasKey) return renderMissingKeyBody({ ...baseMeta, runUrl })
   const ms = ev.manifestState ?? { state: 'missing' }
   const manifest = ms.state === 'ok' ? ms.manifest : undefined
@@ -1032,7 +1114,7 @@ function renderSticky(ev, baseMeta = {}) {
     ...(manifest !== undefined && typeof ev.reportHtml === 'string' && ev.reportHtml !== ''
       ? { ...baseMeta, reportHtml: ev.reportHtml }
       : baseMeta),
-    // U4 — completed reviews carry the baseline forward; skipped/capped
+    // Completed reviews carry the baseline forward; skipped/capped
     // runs never set reviewedHeadSha, so the marker stays absent and the
     // next run still diffs from the last fully-reviewed head.
     ...(typeof ev.codeReview?.reviewedHeadSha === 'string'
@@ -1059,7 +1141,7 @@ function renderSticky(ev, baseMeta = {}) {
   return renderBody(ev.report, ev.codeReview, runUrl, ev.ok, ev.inlinePlan, manifest, withNotices)
 }
 
-// --- GitHub write failures (R9) ---------------------------------------------------
+// --- GitHub write failures ---------------------------------------------------
 // A failed write never fails silently: the reason goes to the job summary
 // and a warning, and the commit status is still attempted.
 
@@ -1069,7 +1151,7 @@ function headerOf(e, name) {
 }
 
 /** Plain-words reason and fix for a failed GitHub API call. HTTP codes stay
- *  in the Diagnostics part (R5). */
+ *  in the Diagnostics part. */
 function describeApiError(e, scope) {
   const status = e?.status
   const remaining = headerOf(e, 'x-ratelimit-remaining')
@@ -1117,13 +1199,13 @@ async function reportWriteFailure(what, e, scope) {
 }
 
 // ---------------------------------------------------------------------------
-// U3 — the review poster is deliberately dumb (KTD3): the CLI serializes the
+// The review poster is deliberately dumb: the CLI serializes the
 // whole surface into code-review.json (`reviewComments[]` arrives
 // eligibility-filtered, sanitized, severity-sorted, capped, keyed). This file
-// only: freshness-gates the report (R9), dedups against posted comments (R10),
-// validates anchors against the live diff (R8), dismisses stale self-reviews
-// (KTD5), and POSTs one batched review with the serialized event plus a
-// bounded retry ladder (R4/KTD4).
+// only: freshness-gates the report, dedups against posted comments,
+// validates anchors against the live diff, dismisses stale self-reviews,
+// and POSTs one batched review with the serialized event plus a
+// bounded retry ladder.
 
 /** djb2 → 8 hex chars. Must match shortHash() in src/review/inline.ts — the
  *  CLI's dedupKey suffix is this hash over the raw suggestion text. */
@@ -1139,7 +1221,7 @@ async function reportWriteFailure(what, e, scope) {
 
 /** Argus's own inline comment: the legacy prefix or the sentinel, at the very start. */
 
-/** KTD4 key `path:line:severity:normalizedMessage:hash8(suggestion)`, rebuilt
+/** Dedup key `path:line:severity:normalizedMessage:hash8(suggestion)`, rebuilt
  *  from a posted body; identical to the key the CLI serialized. */
 function postedDedupKey(c) {
   return inlineDedupKey(c.path, c.line, c.body ?? '')
@@ -1199,10 +1281,10 @@ function isOnDiff(c, diffLines) {
 async function planInlineComments(pr, codeReview) {
   if (!pr || !codeReview || codeReview.skipped) return undefined
   // Old-format reports carry no serialized surface — degrade to sticky +
-  // status only, exactly as before U3. No review post, no API calls.
+  // status only, exactly as before the review poster. No review post, no API calls.
   if (!Array.isArray(codeReview.reviewComments)) return undefined
 
-  // R9/KTD6 freshness — a planted or stale report must never produce
+  // Freshness: a planted or stale report must never produce
   // committable suggestions or a blocking review. The sticky still posts;
   // it renders status text, not code. Head sha is forgeable (public), so
   // when a run id exists the report must also carry it.
@@ -1230,9 +1312,9 @@ async function planInlineComments(pr, codeReview) {
   // List failures degrade to sticky-only (warn), never crash main() before
   // the sticky posts.
   try {
-    // R10 dedup — paginate fully and scope to the current head so comments on
+    // Dedup: paginate fully and scope to the current head so comments on
     // older commits can't suppress still-valid findings. Keys are
-    // reconstructed from the posted body in either format (KTD4: severity,
+    // reconstructed from the posted body in either format (severity,
     // normalized message, hash of the embedded suggestion), so a re-run with
     // a corrected suggestion posts the fix instead of colliding.
     const posted = new Set()
@@ -1249,7 +1331,7 @@ async function planInlineComments(pr, codeReview) {
     }
     const fresh = codeReview.reviewComments.filter((c) => !posted.has(c.dedupKey))
 
-    // R8 live-diff validation — the diff is authoritative only at post time;
+    // Live-diff validation: the diff is authoritative only at post time;
     // drop anchors that aren't RIGHT-side lines in the current PR diff.
     const diffLines = new Map()
     for (const f of files) {
@@ -1277,8 +1359,8 @@ async function planInlineComments(pr, codeReview) {
 }
 
 /** Review body: the verdict word with its glyph, then honest blocker counts
- *  (R6: reproduced and p-gated are never lumped). Always present, since
- *  REQUEST_CHANGES requires a body. Carries the sentinel so KTD5 dismissal can
+ *  (reproduced and p-gated are never lumped). Always present, since
+ *  REQUEST_CHANGES requires a body. Carries the sentinel so stale-review dismissal can
  *  self-identify. */
 function reviewBody(plan, note) {
   const verdict = Object.hasOwn(VERDICT_LABEL, plan.verdict ?? '')
@@ -1303,7 +1385,7 @@ async function postInlineComments(pr, plan) {
   const owner = context.repo.owner
   const repo = context.repo.repo
 
-  // KTD5 — dismiss stale self reviews before posting so a fixed PR is never
+  // Dismiss stale self reviews before posting so a fixed PR is never
   // left gated by an obsolete REQUEST_CHANGES. Prior argus reviews carry the
   // sentinel in their body; an empty-bodied PENDING draft is ours by
   // authorship. Dismissal failure warns but never blocks the post.
@@ -1347,7 +1429,7 @@ async function postInlineComments(pr, plan) {
     return rest
   }
 
-  // KTD4 bounded retry ladder — at most three createReview calls:
+  // Bounded retry ladder — at most three createReview calls:
   // (1) the serialized event; (2) on 403/422 (own-PR, permissions), COMMENT
   // with a downgrade note in the body; (3) on a comment-caused 422, drop
   // anchors failing diff membership and retry. Then warn and stop — never a
@@ -1394,7 +1476,7 @@ async function postInlineComments(pr, plan) {
   core.warning(`review post failed: ${lastErr?.message ?? 'unknown error'}; the sticky comment still posts`)
 }
 
-/** Create or update the one sticky comment (R9). The lookup reads every page,
+/** Create or update the one sticky comment. The lookup reads every page,
  *  so a PR with more than 100 comments still has one sticky. A failed lookup
  *  skips the post rather than risk a duplicate sticky. */
 async function postSticky(owner, repo, pr, body) {
@@ -1421,7 +1503,7 @@ async function postSticky(owner, repo, pr, body) {
   }
 }
 
-// --- commit status (R8) ----------------------------------------------------------
+// --- commit status ----------------------------------------------------------
 
 /** GitHub rejects a commit status description over 140 characters. */
 const STATUS_DESCRIPTION_MAX = 140
@@ -1455,6 +1537,164 @@ function statusDescription({ conclusion, hasKey, ok, report, codeReview, manifes
   const cost = manifest !== undefined ? manifest.aggregate.costUsd : (report?.totals?.visionCostUsd ?? 0) + reviewSpend
   parts.push(formatUsd(cost))
   return fitStatusDescription(parts)
+}
+
+const REVIEW_HEALTH_PENDING_DESCRIPTION = `${STATUS_GLYPH.unavailable} pending · review in progress`
+const REVIEW_HEALTH_CONFLICT_DESCRIPTION =
+  `${STATUS_GLYPH.unavailable} did not run · head shared by multiple PRs · split the pull requests`
+
+function parseStatusIdentity(targetUrl) {
+  if (typeof targetUrl !== 'string') return undefined
+  const match = targetUrl.match(/\/actions\/runs\/(\d+)(?:[/?#]|$)/)
+  if (!match) return undefined
+  let attempt = 1
+  let pr
+  let conflict
+  const query = targetUrl.includes('?') ? targetUrl.slice(targetUrl.indexOf('?') + 1) : ''
+  for (const pair of query.split('&')) {
+    const [key, value] = pair.split('=')
+    if (key === 'attempt' && /^\d+$/.test(value ?? '')) attempt = Number(value)
+    if (key === 'pr' && /^\d+$/.test(value ?? '')) pr = Number(value)
+    if (key === 'conflict' && /^\d+$/.test(value ?? '')) conflict = Number(value)
+  }
+  return { runId: match[1], attempt, pr, conflict }
+}
+
+function compareRunIds(a, b) {
+  const left = BigInt(a)
+  const right = BigInt(b)
+  if (left === right) return 0
+  return left > right ? 1 : -1
+}
+
+function statusTargetUrl(runUrl, pullNumber, attempt) {
+  const params = []
+  if (typeof pullNumber === 'number' && Number.isFinite(pullNumber)) params.push(`pr=${pullNumber}`)
+  params.push(`attempt=${attempt}`)
+  return `${runUrl}${runUrl.includes('?') ? '&' : '?'}${params.join('&')}`
+}
+
+function statusTargetUrlWithConflict(targetUrl, conflictPullNumber) {
+  if (typeof targetUrl !== 'string' || typeof conflictPullNumber !== 'number') return targetUrl
+  const split = targetUrl.indexOf('?')
+  const base = split === -1 ? targetUrl : targetUrl.slice(0, split)
+  const query = split === -1 ? '' : targetUrl.slice(split + 1)
+  const params = query
+    .split('&')
+    .filter((pair) => pair !== '' && !pair.startsWith('conflict='))
+  params.push(`conflict=${conflictPullNumber}`)
+  return `${base}?${params.join('&')}`
+}
+
+function currentRunAttempt() {
+  const parsed = Number(process.env.GITHUB_RUN_ATTEMPT || '1')
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1
+}
+
+async function writeAuthoritativeStatus(runtime, opts) {
+  const gh = runtime?.github ?? github
+  const { owner, repo, sha, state, description, context: statusContext, targetUrl, what, onError } = opts
+  if (typeof sha !== 'string' || sha === '') return false
+  const current = opts.identity ?? parseStatusIdentity(targetUrl)
+  const repoApi = gh?.rest?.repos
+  if (repoApi && typeof repoApi.listCommitStatusesForRef === 'function') {
+    let existing
+    try {
+      const response = await repoApi.listCommitStatusesForRef({
+        owner,
+        repo,
+        ref: sha,
+        per_page: 100,
+      })
+      existing = Array.isArray(response?.data) ? response.data : []
+    } catch (e) {
+      if (onError) await onError(what, e)
+      else runtime?.core?.warning?.(`Argus could not ${what}: ${e?.message ?? 'unknown error'}`)
+      return false
+    }
+    let newest
+    for (const status of existing) {
+      if (status?.context !== statusContext) continue
+      if (!newest || Date.parse(status.created_at) > Date.parse(newest.created_at)) newest = status
+    }
+    if (newest !== undefined) {
+      const prior = parseStatusIdentity(newest.target_url)
+      const sharedHeadConflict =
+        prior?.conflict !== undefined ||
+        (current?.pr !== undefined &&
+          prior?.pr !== undefined &&
+          current.pr !== prior.pr)
+      if (sharedHeadConflict) {
+        if (statusContext === REVIEW_HEALTH_CONTEXT) {
+          try {
+            await repoApi.createCommitStatus({
+              owner,
+              repo,
+              sha,
+              state: 'failure',
+              description: REVIEW_HEALTH_CONFLICT_DESCRIPTION,
+              context: REVIEW_HEALTH_CONTEXT,
+              target_url: statusTargetUrlWithConflict(
+                targetUrl,
+                prior?.conflict ?? prior?.pr,
+              ),
+            })
+          } catch (e) {
+            if (onError) await onError(what, e)
+          }
+        }
+        return false
+      }
+      if (prior?.runId !== undefined && current?.runId !== undefined) {
+        const order = compareRunIds(current.runId, prior.runId)
+        if (order < 0) return false
+        if (order === 0 && current.attempt < prior.attempt) return false
+      }
+    }
+  }
+  try {
+    await repoApi.createCommitStatus({
+      owner,
+      repo,
+      sha,
+      state,
+      description,
+      context: statusContext,
+      target_url: targetUrl,
+    })
+    return true
+  } catch (e) {
+    if (onError) await onError(what, e)
+    else runtime?.core?.warning?.(`Argus could not ${what}: ${e?.message ?? 'unknown error'}`)
+    return false
+  }
+}
+
+async function markHealthPending(runtime) {
+  const ctx = runtime?.context
+  if (ctx?.eventName !== 'pull_request') return false
+  const pr = ctx?.payload?.pull_request
+  const sha = pr?.head?.sha
+  if (typeof sha !== 'string' || sha === '') return false
+  const owner = ctx?.repo?.owner
+  const repo = ctx?.repo?.repo
+  const runId = (process.env.GITHUB_RUN_ID ?? '').trim()
+  const runUrl = `${process.env.GITHUB_SERVER_URL}/${owner}/${repo}/actions/runs/${runId}`
+  const pullNumber =
+    typeof pr?.number === 'number' && Number.isFinite(pr.number) ? pr.number : undefined
+  const attempt = currentRunAttempt()
+  const identity = runId === '' ? undefined : { runId, attempt, pr: pullNumber }
+  return await writeAuthoritativeStatus(runtime, {
+    owner,
+    repo,
+    sha,
+    state: 'pending',
+    description: REVIEW_HEALTH_PENDING_DESCRIPTION,
+    context: REVIEW_HEALTH_CONTEXT,
+    targetUrl: statusTargetUrl(runUrl, pullNumber, attempt),
+    identity,
+    what: 'mark the review health commit status pending',
+  })
 }
 
 async function main() {
@@ -1542,10 +1782,13 @@ async function main() {
   // truthful. The review posts BEFORE the sticky so retry-ladder drops land
   // in that note too; a plan of undefined (old-format or stale report) makes
   // postInlineComments a no-op with no API calls.
-  const inlinePlan = hasKey ? await planInlineComments(pr, codeReview) : undefined
-  if (pr) await postInlineComments(pr, inlinePlan)
+  const disabled = process.env.ARGUS_ENABLED === '1'
+  const inlinePlan =
+    hasKey && !disabled ? await planInlineComments(pr, codeReview) : undefined
+  if (pr && !disabled) await postInlineComments(pr, inlinePlan)
   const body = renderSticky({
     hasKey,
+    disabled,
     runDisabled,
     eventName: context.eventName,
     report,
@@ -1561,23 +1804,116 @@ async function main() {
 
   if (pr) await postSticky(owner, repo, pr, body)
 
-  const sha = pr ? pr.head.sha : context.sha
-  // Commit statuses have no 'neutral'; a 'pending' skip would wedge a
-  // required check forever, so skip maps to success with a clear label.
-  const state = conclusion === 'failure' ? 'failure' : 'success'
-  const description = statusDescription({ conclusion, hasKey, ok, report, codeReview, manifest })
-  try {
-    await github.rest.repos.createCommitStatus({
-      owner,
-      repo,
-      sha,
-      state,
-      description,
-      context: 'argus-reviewer',
-      target_url: runUrl,
+  const eventName = context.eventName
+  const publishesHealth = eventName === 'pull_request'
+  const eventHeadSha = typeof pr?.head?.sha === 'string' ? pr.head.sha : undefined
+  const prContext = publishesHealth && eventHeadSha !== undefined
+  const pullNumber = typeof pr?.number === 'number' && Number.isFinite(pr.number) ? pr.number : undefined
+  let liveHeadSha
+  if (publishesHealth && pullNumber !== undefined) {
+    try {
+      const live = await github.rest.pulls.get({ owner, repo, pull_number: pullNumber })
+      const sha = live?.data?.head?.sha
+      if (typeof sha === 'string') liveHeadSha = sha
+    } catch {
+      liveHeadSha = undefined
+    }
+  }
+  const reportPresent = codeReview != null
+  const legacyCompleted =
+    reportPresent && codeReview.skipped !== true && !Object.hasOwn(codeReview, 'outcome')
+  const health = publishesHealth
+    ? classifyReviewHealth({
+        prContext,
+        disabled,
+        hasKey,
+        reportPresent,
+        reportFresh: reportPresent,
+        hasReviewableLanes: reportPresent && codeReview.skipped !== true,
+        eventHeadSha,
+        liveHeadSha,
+        reviewedHeadSha: typeof codeReview?.reviewedHeadSha === 'string' ? codeReview.reviewedHeadSha : undefined,
+        reportHeadSha: typeof codeReview?.diffRange?.headSha === 'string' ? codeReview.diffRange.headSha : undefined,
+        outcome: codeReview?.outcome,
+        legacyCompleted,
+        verdict: typeof codeReview?.verdict === 'string' ? codeReview.verdict : undefined,
+      })
+    : undefined
+
+  const runId = (process.env.GITHUB_RUN_ID ?? '').trim()
+  const attempt = currentRunAttempt()
+  const writeStatus = async ({ sha, state, description, context: statusContext, what }) => {
+    if (typeof sha !== 'string' || sha === '') return
+    const targetUrl = statusTargetUrl(runUrl, pullNumber, attempt)
+    const identity = runId === '' ? undefined : { runId, attempt, pr: pullNumber }
+    await writeAuthoritativeStatus(
+      { github, core },
+      {
+        owner,
+        repo,
+        sha,
+        state,
+        description,
+        context: statusContext,
+        targetUrl,
+        identity,
+        what,
+        onError: (failedWhat, e) => reportWriteFailure(failedWhat, e, 'statuses: write'),
+      },
+    )
+  }
+
+  if (health !== undefined && health.targetSha !== undefined) {
+    await writeStatus({
+      sha: health.targetSha,
+      state: health.state,
+      description: health.description,
+      context: REVIEW_HEALTH_CONTEXT,
+      what: 'set the review health commit status',
     })
-  } catch (e) {
-    await reportWriteFailure('set the commit status', e, 'statuses: write')
+  }
+
+  if (eventName !== 'pull_request_target') {
+    let findingsOutcome
+    let findingsSha
+    if (health !== undefined) {
+      if (health.findingsAllowed) {
+        findingsOutcome = health.outcome
+        findingsSha = health.targetSha
+      }
+    } else if (reportPresent && !disabled) {
+      findingsOutcome = completedOutcomeOf({
+        outcome: codeReview.outcome,
+        legacyCompleted,
+        verdict: codeReview.verdict,
+      })
+      if (findingsOutcome !== undefined) {
+        findingsSha = pr ? (codeReview.reviewedHeadSha ?? pr.head.sha) : context.sha
+      }
+    }
+    if (findingsOutcome !== undefined) {
+      const findingsStatusConclusion =
+        findingsOutcome === 'findings' || conclusion === 'failure'
+          ? 'failure'
+          : conclusion === 'neutral'
+            ? 'neutral'
+            : 'success'
+      const findingsConclusion = findingsStatusConclusion === 'failure' ? 'failure' : 'success'
+      await writeStatus({
+        sha: findingsSha,
+        state: findingsConclusion,
+        description: statusDescription({
+          conclusion: findingsStatusConclusion,
+          hasKey,
+          ok,
+          report,
+          codeReview,
+          manifest,
+        }),
+        context: REVIEW_FINDINGS_CONTEXT,
+        what: 'set the commit status',
+      })
+    }
   }
 
   core.setOutput('conclusion', conclusion)
@@ -1605,7 +1941,9 @@ module.exports = {
   renderManifestBody,
   renderManifestLanes,
   renderMissingKeyBody,
+  renderDisabledBody,
   renderNoReportBody,
+  skipPresentation,
   renderManifestStateBody,
   renderSticky,
   resolveManifest,
@@ -1621,4 +1959,7 @@ module.exports = {
   fitStatusDescription,
   statusDescription,
   reviewBody,
+  normalizeReviewOutcomeRecord,
+  markHealthPending,
+  writeAuthoritativeStatus,
 }

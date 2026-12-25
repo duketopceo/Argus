@@ -1,4 +1,4 @@
-// One renderer for the panel state diagram (plan U13, R20) so every panel
+// One renderer for the panel state diagram so every panel
 // treats loading, error, stale, partial and empty the same way.
 import { banner, button, loadingRows } from '../dom.js'
 

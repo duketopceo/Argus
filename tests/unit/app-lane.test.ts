@@ -616,9 +616,8 @@ describe('verify --app cli surface', () => {
     )
     const client = new StubClient([{ content: CLICK_SUBMIT }])
     const { main } = await import('../../src/cli.js')
-    // No OPENROUTER_API_KEY → the default review lane self-skips; the app
-    // lane's passed verdict alone decides the run.
-    const code = await main(['verify', '--app', '--url', APP_URL], {
+    // Explicitly deselect review: a missing-key review lane is fail-closed.
+    const code = await main(['verify', '--app', '--no-review', '--url', APP_URL], {
       cwd,
       env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' },
       out: () => undefined,

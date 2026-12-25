@@ -7,7 +7,7 @@ import {
 } from '../vision/decisions.js'
 
 /**
- * U4(b) reflection pass — one batched confidence-model decide() re-reads each
+ * Reflection pass — one batched confidence-model decide() re-reads each
  * surviving model finding against its file's patch and drops findings whose
  * claim the diff does not support. This is the grounding check, distinct from
  * adjudication's worth-acting-on judgment: a finding citing code the patch

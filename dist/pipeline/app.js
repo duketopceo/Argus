@@ -134,7 +134,7 @@ export async function runAppLane(input) {
         return done('blocked', 'verify --app is an executable lane — requires a trusted checkout');
     }
     // Contract preflight — a lane without a task or a verifiable marker
-    // blocks before touching the network or the provider (R8).
+    // blocks before touching the network or the provider.
     if (task === undefined || task.trim() === '') {
         return done('blocked', 'no task configured — set app.task or pass --task');
     }
@@ -153,7 +153,7 @@ export async function runAppLane(input) {
     let target;
     let driver;
     /**
-     * U3 keep-alive gate: on a non-passed report, hold a spawned target up for
+     * Keep-alive gate: on a non-passed report, hold a spawned target up for
      * the TTL; for an externally-served target nothing argus owns would die on
      * teardown, so the inspect hint alone is the hold. Called only on paths
      * where the app was actually reachable — a target that never booted or

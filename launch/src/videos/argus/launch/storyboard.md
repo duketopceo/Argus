@@ -1,4 +1,4 @@
-# 'The witness' — storyboard (from ocellus plan §B.5)
+# 'The witness' — storyboard
 
 40s · 1920x1080 · 60fps · graphite `#0C0E12` · cobalt `#7D91FF` on the mark
 and one primary moment only · Schibsted Grotesk headlines · Martian Mono

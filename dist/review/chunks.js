@@ -30,7 +30,7 @@ function groupByDir(files) {
 /** Directories whose files belong to the parent dir's namespace for bundling. */
 const BUNDLE_DIR_NAMES = new Set(['__tests__', '__snapshots__', '__mocks__']);
 /**
- * Deterministic bundle key (U4c): a source file and its test/spec/snapshot/
+ * Deterministic bundle key: a source file and its test/spec/snapshot/
  * generated siblings share a key, so they review in the same chunk and the
  * model sees the pair's full context.
  *   src/foo.ts + src/foo.test.ts          -> src/foo
@@ -89,7 +89,7 @@ export function planChunks(files, contexts = {}, targetTokens = CHUNK_TOKEN_TARG
             });
         });
     }
-    // U4(c): pack whole bundles, not bare units — a bundle fits in one chunk
+    // Pack whole bundles, not bare units — a bundle fits in one chunk
     // whenever it is within the target; an oversized bundle falls back to
     // per-unit packing so a giant file still splits at the cap.
     const bundles = new Map();

@@ -2,6 +2,7 @@
 import { cmdCache } from './cli/cache.js';
 import { cmdCodeReview } from './cli/code-review.js';
 import { cmdDelegate } from './cli/delegate.js';
+import { cmdDoctor } from './cli/doctor.js';
 import { cmdIndex } from './cli/index.js';
 import { cmdInit } from './cli/init.js';
 import { cmdMention } from './cli/mention.js';
@@ -41,7 +42,7 @@ export async function main(argv, deps = {}) {
         return await dispatch(args, ctx, deps);
     }
     catch (e) {
-        // Exit code stays 1 for anything thrown, as before U11 (the bin wrapper
+        // Exit code stays 1 for anything thrown, as before (the bin wrapper
         // used to map a rejected main() to 1). Only the rendering changed.
         reportError(ctx, e, undefined, 'INTERNAL');
         return 1;
@@ -76,6 +77,8 @@ async function dispatch(argv, ctx, deps) {
             return cmdProtocol(rest, ctx, deps);
         case 'init':
             return cmdInit(rest, ctx, deps);
+        case 'doctor':
+            return cmdDoctor(rest, ctx, deps);
         default:
             usageError(ctx, undefined, `unknown command: ${cmd}`);
             return 2;

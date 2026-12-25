@@ -68,7 +68,7 @@ export function buildA0Args(prompt: string, host: string | undefined): string[] 
 export async function runA0Task(prompt: string, opts: A0TaskOptions = {}): Promise<A0TaskResult> {
   const exec = opts.exec ?? defaultExec
   // The allowlisted child env is the default, not the opt-in — every
-  // delegation path (lane, heal, delegate) gets the R12 sanitization
+  // delegation path (lane, heal, delegate) gets the env sanitization
   // unless a caller deliberately passes a different env.
   const baseEnv = opts.env ?? buildA0ChildEnv(process.env)
   let res: Awaited<ReturnType<ExecFn>>
@@ -104,7 +104,7 @@ export function a0TaskPrompt(task: string, url: string | undefined): string {
 }
 
 /**
- * The typed delegation payload — allowlisted fields only (KTD4). Nothing
+ * The typed delegation payload — allowlisted fields only. Nothing
  * outside this record may reach the host: no ambient env, no raw journal
  * text, no transcript dumps.
  */
@@ -163,7 +163,7 @@ export interface A0LaneReport {
   /** Delegations actually attempted. */
   tasks: number
   durationMs: number
-  /** a0 supplies no usage telemetry today — always false (R13). */
+  /** a0 supplies no usage telemetry today — always false. */
   metered: false
 }
 

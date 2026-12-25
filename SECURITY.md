@@ -19,6 +19,11 @@ You should receive an acknowledgement within a few days.
   or personal data you are not willing to share with that provider.
 - Values in `secrets` are interpolated into test steps and sent to the target
   app — keep them out of committed config and out of test files.
+- The local CLI reads `OPENROUTER_API_KEY` for terminal setup checks and
+  reviews. A minted key stays in memory and persists only as a repository
+  secret after explicit confirmation; after confirmation the local CLI sends
+  the key to `gh secret set` over stdin only. The hosted App and Worker
+  boundary below is unchanged.
 - `delegate`, `heal: 'a0'`, and `verify --a0` hand control to your own Agent
   Zero instance; review that instance's trust settings separately.
 - `verify --app` executes the configured `target.command` and drives your app

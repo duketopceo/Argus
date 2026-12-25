@@ -14,6 +14,7 @@ import {
   listCheckRuns,
   listReviews,
   prNumberFromEvent,
+  approvalReportStatus,
   readCodeReview,
   readPullRequestHead,
   reviewBody,
@@ -233,6 +234,24 @@ export async function emitApprovalReview(env, deps = {}) {
     setActionOutput('review-event', 'none')
     setActionOutput('review-state', 'stale-report')
     return { ok: false, reviewEvent: 'none', reviewState: 'stale-report', message }
+  }
+
+  const reportStatus = approvalReportStatus(codeReview)
+  if (reportStatus.kind === 'did-not-run' || reportStatus.kind === 'invalid') {
+    const message =
+      `argus-reviewer: ${reportStatus.message}. No review was submitted.`
+    fail(message)
+    setActionOutput('review-event', 'none')
+    setActionOutput('review-state', reportStatus.kind === 'invalid' ? 'invalid-report' : 'did-not-run')
+    return { ok: false, reviewEvent: 'none', reviewState: reportStatus.kind === 'invalid' ? 'invalid-report' : 'did-not-run', message }
+  }
+  if (reportStatus.kind === 'skipped') {
+    const message =
+      `argus-reviewer: ${reportStatus.message}. No review was submitted.`
+    log(message)
+    setActionOutput('review-event', 'none')
+    setActionOutput('review-state', 'no-review')
+    return { ok: true, reviewEvent: 'none', reviewState: 'no-review', message }
   }
 
   const event = reviewEventFor(codeReview.verdict)

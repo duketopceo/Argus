@@ -1,5 +1,5 @@
 /**
- * Repo-context tools for the review agent (U9, issue #153). Three read-only
+ * Repo-context tools for the review agent (issue #153). Three read-only
  * tools — `read_file`, `search_index`, `find_tests_for` — let the reviewer
  * pull callers/importers/tests into context instead of reviewing the diff
  * blind. This is the OCR-parity move with a real jail:
@@ -10,7 +10,7 @@
  *   in, so the denylist is enforced independently;
  * - everything refused returns an `error:` string to the model — denials
  *   never throw, the loop continues;
- * - results pass through maskSecretLiterals (the secrets-lane contract, R9)
+ * - results pass through maskSecretLiterals (the secrets-lane contract)
  *   before reaching the model or the report's `toolUse` transcript;
  * - tool calls are bounded by the client's round cap + the caller's budget
  *   check — this module only decides what one read returns.

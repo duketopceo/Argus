@@ -12,7 +12,7 @@ export function shellQuote(arg) {
     return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
 }
 /**
- * Print a classified error (R14): three styled lines, or one JSON object
+ * Print a classified error: three styled lines, or one JSON object
  * on stdout under `--json`, so a pipe captures it. The caller still returns
  * its own exit code.
  */
@@ -29,17 +29,21 @@ export function reportError(ctx, e, context, fallback) {
 export function usageError(ctx, context, message, fix) {
     reportError(ctx, new CliError('USAGE', message, fix !== undefined ? { fix } : {}), context, 'USAGE');
 }
-/** loadConfig, with any failure classified as CONFIG_INVALID (R14). */
-export async function loadCliConfig(ctx, trust) {
+/** loadConfig, with any failure classified as CONFIG_INVALID. */
+export async function loadCliConfig(ctx, trust, opts) {
     try {
-        return await loadConfig(ctx.cwd, { trust, note: ctx.err });
+        return await loadConfig(ctx.cwd, {
+            trust,
+            note: ctx.err,
+            ...(opts?.readOnly === true ? { readOnly: true } : {}),
+        });
     }
     catch (e) {
         throw new CliError('CONFIG_INVALID', e.message, { cause: e });
     }
 }
 /**
- * Top-level help, grouped by job (R16) with the default command first.
+ * Top-level help, grouped by job with the default command first.
  * Each entry is a signature line and an indented description; every line
  * fits 80 columns.
  */
@@ -95,6 +99,7 @@ const HELP_GROUPS = [
         title: 'Setup',
         commands: [
             [['init [--force | --pr]'], 'Scaffold config, a smoke test and the PR workflow.'],
+            [['doctor'], 'Read-only check of config, key, models and repository secret.'],
             [['--help'], 'Show this help.'],
         ],
     },
@@ -166,7 +171,7 @@ Options:
                      sandbox-validate when the head checkout is real, and deposit
                      them on a reviewable PR under testsDir. Fork PRs refuse.
   --full             Re-review the whole PR diff, bypassing the incremental
-                     baseline in the sticky comment (U4). Same effect as
+                     baseline in the sticky comment. Same effect as
                      ARGUS_REVIEW_FULL=1 or '@argus review full'.
   Env: ARGUS_REQUEST_TIMEOUT_MS sets the per-request timeout (default 120000,
                      max 900000; also review.requestTimeoutMs).
@@ -206,7 +211,7 @@ export function keepAliveInteractive(ctx) {
         envOr(ctx.env.GITHUB_ACTIONS) === undefined);
 }
 /**
- * U3 keep-alive: after a failed run, hold an argus-booted target up briefly
+ * Keep-alive: after a failed run, hold an argus-booted target up briefly
  * so a human can inspect the live app. Interactive sessions only: on CI or
  * under a headless agent there is nobody to attach, and the journal/report
  * is the debugging surface there (documented asymmetry, not a defect). Never
@@ -248,6 +253,20 @@ export function resolveCheckoutTrust(ctx) {
     });
 }
 /**
+ * Interactive onboarding requires a real terminal on both ends and no CI
+ * marker. `deps.isInteractive` is the single test seam; piped stdin or a CI
+ * pseudo-TTY must stay noninteractive.
+ */
+export function isInteractiveOnboarding(ctx, deps) {
+    if (deps.isInteractive !== undefined)
+        return deps.isInteractive;
+    if (ctx.env.CI !== undefined && ctx.env.CI !== '')
+        return false;
+    if (ctx.env.GITHUB_ACTIONS !== undefined && ctx.env.GITHUB_ACTIONS !== '')
+        return false;
+    return Boolean(process.stdin.isTTY && process.stdout.isTTY);
+}
+/**
  * Run-scoped nonce for evidence files. GITHUB_RUN_ID is not knowable when a
  * commit or a planted file is authored — that is the property that matters
  * (freshness, not secrecy: the id is public once the run exists). The sticky
@@ -275,15 +294,16 @@ export function parseOpenRouterTrace(env) {
         return undefined;
     }
 }
-export function createClient(deps, config, ctx) {
+export function createClient(deps, config, ctx, overrideApiKey) {
+    const effectiveApiKey = overrideApiKey ?? ctx.env.OPENROUTER_API_KEY;
     if (deps.createClient)
-        return deps.createClient(config);
+        return deps.createClient(config, effectiveApiKey);
     // Lazy: a cache-hit replay makes zero vision calls and needs no key. The
     // error fires clearly on the first actual model call.
     let inner;
     const getInner = () => {
         if (inner === undefined) {
-            const apiKey = ctx.env.OPENROUTER_API_KEY;
+            const apiKey = effectiveApiKey;
             if (apiKey === undefined || apiKey === '') {
                 throw new CliError('OPENROUTER_KEY_MISSING', 'OPENROUTER_API_KEY is not set; model calls bill through this key (BYOK)');
             }

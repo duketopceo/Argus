@@ -8,8 +8,8 @@ import { DecisionClient } from '../vision/decisions.js';
  * synthesis so a prompt-injected synthesis can never erase them.
  * A confidence-model outage degrades to regex-only findings rather than silence.
  *
- * Masking contract: raw literals transit to the confidence model inside `state` (KTD9 —
- * adjudication needs the shape, and the full diff already crosses to
+ * Masking contract: raw literals transit to the confidence model inside `state`
+ * (adjudication needs the shape, and the full diff already crosses to
  * OpenRouter in the review call) and appear NOWHERE else — not in
  * findings, comments, the report, or logs.
  */
@@ -56,8 +56,8 @@ export interface SecretsScanResult {
 export { MAX_CANDIDATES } from '../vision/decisions.js';
 /**
  * Mask every secret-shaped literal in `text` with `***` — the secrets-lane
- * contract applied to arbitrary tool/model-bound content (tool transcripts,
- * R9). Conservative: any pattern's matched literal is replaced wherever it
+ * contract applied to arbitrary tool/model-bound content (tool transcripts).
+ * Conservative: any pattern's matched literal is replaced wherever it
  * appears, so a credential in a fetched file never reaches a report field.
  */
 export declare function maskSecretLiterals(text: string): string;

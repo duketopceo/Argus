@@ -1,6 +1,6 @@
 import { type PrMeta } from './evidence/ci.js';
 /**
- * `@argus` mention commands on PR comments (roadmap E3.U5). The mention
+ * `@argus` mention commands on PR comments. The mention
  * lane runs on `issue_comment` events — strictly more privileged than
  * `pull_request` (repo secrets + write-capable GITHUB_TOKEN are present),
  * so it NEVER checks out the PR head. Review operates on a base-ref

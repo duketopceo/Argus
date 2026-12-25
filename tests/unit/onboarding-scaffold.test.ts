@@ -131,9 +131,9 @@ describe('scaffoldChecklist', () => {
 })
 
 describe('action pin', () => {
-  it('is a released tag SHA that skips the unparseable v0.4.0 and v0.4.1', () => {
+  it('is a full SHA that skips the unparseable v0.4.0 and v0.4.1', () => {
     expect(ACTION_PIN_SHA).toMatch(/^[0-9a-f]{40}$/)
-    expect(ACTION_PIN_TAG).toMatch(/^v\d+\.\d+\.\d+$/)
+    expect(ACTION_PIN_TAG).toMatch(/^v\d+\.\d+\.\d+(\+[a-z-]+)?$/)
     expect(['v0.4.0', 'v0.4.1']).not.toContain(ACTION_PIN_TAG)
     expect(ACTION_PIN_SHA).not.toBe('63c9575622afef8bf4a8f2ea2d2909c6e54505d3')
   })
@@ -145,6 +145,20 @@ describe('action pin', () => {
     )
     expect(workflows.length).toBeGreaterThan(0)
     for (const w of workflows) expect(w.content).toContain(pin)
+  })
+
+  it('pins an action that can install its own CLI (offline, skipped without the object)', (ctx) => {
+    let bootstrap: string
+    try {
+      bootstrap = execFileSync('git', ['show', `${ACTION_PIN_SHA}:action/bootstrap.mjs`], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        cwd: import.meta.dirname,
+      })
+    } catch {
+      return ctx.skip()
+    }
+    expect(bootstrap).toContain('resolvePinnedCli(')
   })
 
   it("pinned action.yml has no unquoted plain scalar containing ': ' (offline, skipped without the object)", (ctx) => {

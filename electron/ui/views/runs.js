@@ -1,5 +1,5 @@
 // Runs view (home, DESIGN.md 7.4): run list | lane matrix | inspector over
-// the run-manifest.json contract the comment and TUI render (R17). Rows keep
+// the run-manifest.json contract the comment and TUI render. Rows keep
 // listbox semantics (role=option, aria-selected) with roving tabindex.
 import { $, banner, button, copyable, el, emptyState, GLYPHS, loadingRows, statusTag, use } from '../dom.js'
 import {

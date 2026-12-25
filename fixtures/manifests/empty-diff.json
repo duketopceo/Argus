@@ -1,0 +1,16 @@
+{
+  "$comment": "No reviewable diff: the review lane is skipped by design, not did-not-run.",
+  "body": "review-only",
+  "ok": false,
+  "version": "0.4.0",
+  "runUrl": "https://github.com/acme/shop/actions/runs/123456",
+  "codeReview": {
+    "ok": true,
+    "skipped": true,
+    "summary": "No reviewable diff in this PR.",
+    "outcome": {
+      "outcome": "skipped-by-design",
+      "reason": "empty diff"
+    }
+  }
+}

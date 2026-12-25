@@ -1,8 +1,9 @@
 import { extractSuggestion } from '../review/inline.js';
+import { normalizeReviewOutcomeRecord, REVIEW_CAUSE_COPY } from './health.js';
 import { formatUsd, manifestToRunView, maskSecrets, PROOF_LEVELS, proofMeter, SEVERITY_GLYPH, shortSha, STATUS_GLYPH, VERDICT_LABEL, VERDICT_STATUS, } from './viewmodel.js';
 export const SENTINEL = '<!-- argus-reviewer -->';
 /**
- * U4 incremental baseline — the machine-readable marker the sticky comment
+ * Incremental baseline — the machine-readable marker the sticky comment
  * carries so the next run can offer a new-commits-only diff. Emitted from a
  * completed review's `reviewedHeadSha` (never from skipped or
  * budget-exceeded runs); read back by `code-review`, which verifies the
@@ -25,7 +26,7 @@ export function code(s) {
 }
 export const MAX_COMMENT_MESSAGE = 500;
 /**
- * R5 — model-or-runner-controlled text (message, evidence.detail) landing
+ * Model-or-runner-controlled text (message, evidence.detail) landing
  * in a PR comment body. Collapse to a single line, zero-width-break
  * backtick/tilde runs of >=3 so a fake ```suggestion block can't ride the
  * message past the suggestion-side guards, defuse @mentions so findings
@@ -90,6 +91,17 @@ export function manifestRow(lane, cr) {
     if (!lane.selected) {
         return { lane: lane.lane, status: 'skipped', result: 'not selected', proof: null, spend: '' };
     }
+    if (lane.lane === 'review' && cr?.skipped === true) {
+        const p = skipPresentation(cr);
+        return {
+            lane: lane.lane,
+            status: p.status,
+            statusLabel: p.statusLabel,
+            result: p.result,
+            proof: p.proof,
+            spend: '',
+        };
+    }
     return {
         lane: lane.lane,
         status: lane.status,
@@ -103,12 +115,42 @@ export function reproducedCount(cr) {
         ? cr.provenBlockers
         : findingsOf(cr).filter((f) => f.evidence?.status === 'reproduced').length;
 }
+export function skipPresentation(cr) {
+    const record = normalizeReviewOutcomeRecord(cr.outcome);
+    if (record?.outcome === 'did-not-run') {
+        const copy = REVIEW_CAUSE_COPY[record.cause];
+        return {
+            status: 'unavailable',
+            statusLabel: `${STATUS_GLYPH.unavailable} did not run`,
+            result: `did not run · ${copy.label}`,
+            proof: 'none',
+            line: `${STATUS_GLYPH.unavailable} **did not run:** ${copy.label}. Fix: ${copy.hint}.`,
+        };
+    }
+    if (record?.outcome === 'skipped-by-design') {
+        return {
+            status: 'skipped',
+            statusLabel: `${STATUS_GLYPH.skipped} skipped by design`,
+            result: `skipped by design · ${record.reason}`,
+            proof: null,
+            line: `${STATUS_GLYPH.skipped} **Skipped by design:** ${record.reason}.`,
+        };
+    }
+    return {
+        status: 'skipped',
+        statusLabel: statusText('skipped'),
+        result: cr.summary ?? 'skipped',
+        proof: null,
+        line: `Code review skipped: ${cell(cr.summary, 300)}`,
+    };
+}
 function reviewRow(cr) {
     if (cr === undefined) {
         return { lane: 'review', status: 'failed', result: 'no code-review.json', proof: 'none', spend: '' };
     }
     if (cr.skipped === true) {
-        return { lane: 'review', status: 'skipped', result: cr.summary ?? 'skipped', proof: null, spend: '' };
+        const p = skipPresentation(cr);
+        return { lane: 'review', status: p.status, statusLabel: p.statusLabel, result: p.result, proof: p.proof, spend: '' };
     }
     const status = cr.ok === true ? 'passed' : 'failed';
     return {
@@ -136,7 +178,7 @@ function flowRow(report) {
 function laneTable(rows) {
     const lines = ['| Status | Lane | Result | Proof | Spend |', '|---|---|---|---|--:|'];
     for (const r of rows) {
-        lines.push(`| ${statusText(r.status)} | ${cell(r.lane)} | ${cell(r.result)} | ${proofText(r.proof)} | ${r.spend} |`);
+        lines.push(`| ${r.statusLabel ?? statusText(r.status)} | ${cell(r.lane)} | ${cell(r.result)} | ${proofText(r.proof)} | ${r.spend} |`);
     }
     return lines;
 }
@@ -214,7 +256,7 @@ function findingsLine(cr, missing = NO_REVIEW_REPORT) {
     if (cr === undefined)
         return missing;
     if (cr.skipped === true)
-        return `Code review skipped: ${cell(cr.summary, 300)}`;
+        return skipPresentation(cr).line;
     const findings = findingsOf(cr);
     const sev = { bug: 0, risk: 0, nit: 0, q: 0 };
     for (const f of findings) {
@@ -312,11 +354,37 @@ function headLines(input) {
     const { manifest, codeReview: cr, report } = input;
     const reviewed = cr !== undefined && cr.skipped !== true;
     switch (input.body) {
-        case 'missing-key':
-            return head(statusText('skipped'), '**Not run:** `OPENROUTER_API_KEY` is not configured, so no lane ran. This status is neutral, not a failure.', ALL_LANES.map((lane) => ({ lane, status: 'skipped', result: 'no API key', proof: null, spend: '' })), 'Fix: add the key as a repository secret, then re-run the workflow: `gh secret set OPENROUTER_API_KEY`');
-        case 'no-report':
-            return head(statusText('failed'), `**No report:** the run step produced no \`run.json\` under ${code(input.reportDir)}. ` +
-                'The commit status fails closed.', [{ lane: 'flow', status: 'failed', result: 'no run.json', proof: 'none', spend: '' }], 'Check the action logs before merging.');
+        case 'missing-key': {
+            const copy = REVIEW_CAUSE_COPY['missing key'];
+            return head(`${STATUS_GLYPH.unavailable} did not run`, `**${copy.label}:** \`OPENROUTER_API_KEY\` is not configured, so no lane ran. Fix: ${copy.hint}.`, ALL_LANES.map((lane) => ({
+                lane,
+                status: 'unavailable',
+                statusLabel: `${STATUS_GLYPH.unavailable} did not run`,
+                result: `did not run · ${copy.label}`,
+                proof: 'none',
+                spend: '',
+            })), `Fix: ${copy.hint}: \`gh secret set OPENROUTER_API_KEY\``);
+        }
+        case 'disabled':
+            return head(`${STATUS_GLYPH.skipped} skipped by design`, '**Skipped by design:** Argus is disabled for this workflow (`enabled: false`). No review ran.', ALL_LANES.map((lane) => ({
+                lane,
+                status: 'skipped',
+                statusLabel: `${STATUS_GLYPH.skipped} skipped by design`,
+                result: 'skipped by design · disabled',
+                proof: null,
+                spend: '',
+            })), 'Set the workflow `enabled` input to true to run Argus.');
+        case 'no-report': {
+            const copy = REVIEW_CAUSE_COPY['stale or missing report'];
+            return head(`${STATUS_GLYPH.unavailable} did not run`, `**${copy.label}:** the run step produced no \`run.json\` under ${code(input.reportDir)}. Fix: ${copy.hint}.`, [{
+                    lane: 'flow',
+                    status: 'unavailable',
+                    statusLabel: `${STATUS_GLYPH.unavailable} did not run`,
+                    result: `did not run · ${copy.label}`,
+                    proof: 'none',
+                    spend: '',
+                }], `Fix: ${copy.hint}. Check the action logs before merging.`);
+        }
         case 'manifest': {
             if (manifest === undefined)
                 throw new Error('a manifest body needs a manifest');
@@ -361,6 +429,9 @@ export function renderCommentHead(input) {
 }
 export function renderMissingKeyComment(meta) {
     return [...headLines({ body: 'missing-key' }), footer(meta), ''].join('\n');
+}
+export function renderDisabledComment(meta) {
+    return [...headLines({ body: 'disabled' }), footer(meta), ''].join('\n');
 }
 /**
  * Whole manifest-only body (no code-review folds): lane names, status labels,

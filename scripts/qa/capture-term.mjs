@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// R31 terminal evidence: run a CLI or TUI command in a terminal pinned to 80
+// Terminal evidence: run a CLI or TUI command in a terminal pinned to 80
 // and 120 columns and save a PNG of each via VHS `Screenshot`.
 //
 //   node scripts/qa/capture-term.mjs --unit U11 -- node dist/cli.js --help
@@ -7,7 +7,7 @@
 //
 // Output goes to argus-reviewer-report/qa/<unit>/term-<label>-<cols>.png
 // (gitignored; attach to the PR). Requires vhs, ttyd and ffmpeg on PATH.
-// Refuses to run while OPENROUTER_API_KEY is set (R32).
+// Refuses to run while OPENROUTER_API_KEY is set.
 import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

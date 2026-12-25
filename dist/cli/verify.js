@@ -267,7 +267,7 @@ export async function cmdVerify(args, ctx, deps) {
     }
     const manifestPath = join(reportDir, 'run-manifest.json');
     await writeAtomicJson(manifestPath, result.manifest);
-    // U14: the offline HTML evidence report beside the manifest. A render
+    // The offline HTML evidence report beside the manifest. A render
     // failure must not change the verdict the manifest already carries.
     try {
         const server = envOr(ctx.env.GITHUB_SERVER_URL);
@@ -291,7 +291,7 @@ export async function cmdVerify(args, ctx, deps) {
     catch (e) {
         ctx.err(`warning: verify manifest archive failed: ${e.message}`);
     }
-    // R13: one summary block in the comment's grammar.
+    // One summary block in the comment's grammar.
     const summary = renderSummary(verifySummary(result.manifest, displayPath(ctx, manifestPath)), ctx.style, ctx.width);
     for (const line of summary)
         ctx.out(line);

@@ -17,7 +17,7 @@ export interface BrowserDriverOptions {
     /** Hard limit in ms for Playwright cleanup. */
     browserTimeoutMs?: number | undefined;
     /**
-     * Exploratory capture (U4a): record page errors, console errors, and
+     * Exploratory capture: record page errors, console errors, and
      * failed same-origin requests during the run. Free — no model calls.
      */
     captureErrors?: boolean;
@@ -45,7 +45,7 @@ export interface Observation {
 }
 /**
  * One Playwright context per run. Viewport and deviceScaleFactor are pinned so
- * vision-model pixel coordinates map 1:1 to viewport pixels (KTD2).
+ * vision-model pixel coordinates map 1:1 to viewport pixels.
  */
 export declare class BrowserDriver {
     private readonly browser;
@@ -61,7 +61,7 @@ export declare class BrowserDriver {
     private constructor();
     static launch(options?: BrowserDriverOptions): Promise<BrowserDriver>;
     /**
-     * Exploratory capture taps (U4a). Noise controls are applied at collection:
+     * Exploratory capture taps. Noise controls are applied at collection:
      * identical signatures collapse into one capture with a repeat count,
      * request-failed events drop third-party origins (analytics/tag beacons
      * failing is noise, not signal), and distinct signatures are capped.

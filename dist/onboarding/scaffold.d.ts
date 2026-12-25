@@ -8,10 +8,11 @@
 /**
  * The one place the user-facing action pin lives. Bump it here (and the golden
  * fixtures) on release; see RELEASING.md. v0.4.0 and v0.4.1 ship an action.yml
- * GitHub cannot parse, so never pin to them.
+ * GitHub cannot parse, and the action in v0.5.0 and earlier cannot install its
+ * own CLI, so never pin to them. This commit is on main, after v0.5.0.
  */
-export declare const ACTION_PIN_SHA = "27887be6438ad284566073835939210edc4cdeb8";
-export declare const ACTION_PIN_TAG = "v0.5.0";
+export declare const ACTION_PIN_SHA = "8a762ab45c49c23c0b8b482cc346385c47d4433f";
+export declare const ACTION_PIN_TAG = "v0.5.0+install-fix";
 export interface ScaffoldFile {
     path: string;
     content: string;

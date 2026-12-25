@@ -13,7 +13,7 @@ interface Ctx {
 }
 
 /**
- * Heal write-back (roadmap U1): when a fingerprint miss heals via the model,
+ * Heal write-back: when a fingerprint miss heals via the model,
  * the session's healed fingerprint set is proposed back to the repo as a
  * committed recording (`<testsDir>/flows/<flow>.json`) — as a reviewable PR
  * in CI, or a working-tree write locally. Never silent, never the raw model
