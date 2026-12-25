@@ -8,7 +8,7 @@ Argus runs in your GitHub Actions with your own OpenRouter key. Onboarding a rep
 | GitHub App (hosted) | Built; pending public registration | Install the App on selected repos; it opens the same onboarding PR |
 | Self-hosted App | Available now | Register and run your own copy of the App — [`self-host-app.md`](self-host-app.md) |
 
-Plain `argus-reviewer init` (writes the files into your working tree) remains the manual path. In an interactive terminal it opens with a short animation while it checks your environment; press any key to skip it, or turn it off with `--no-splash` or `ARGUS_NO_SPLASH=1`.
+Plain `argus-reviewer init` (writes the files into your working tree) remains the manual path. In an interactive terminal the first run ends with a three-second animation; press any key to skip it, or turn it off with `--no-splash` or `ARGUS_NO_SPLASH=1`.
 
 ## Path 1: CLI `init --pr` (available now)
 

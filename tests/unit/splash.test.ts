@@ -99,7 +99,7 @@ async function play(term: ReturnType<typeof fakeTerminal>, opts: Partial<SplashO
   const outcome = await playSplash({
     terminal: term.terminal,
     colours: FULL,
-    checks: Promise.resolve(1),
+    share: 1,
     load: async () => fakeEye(),
     ...opts,
   })
@@ -201,46 +201,18 @@ describe('playSplash', () => {
     expect(frames).toBeLessThan(10)
   })
 
-  it('ends by itself, and wakes the share of eyes that passed', async () => {
+  it('ends by itself, and is told the share of checks that passed', async () => {
     const views: EyeView[] = []
     const outcome = await play(fakeTerminal(), {
-      checks: Promise.resolve(0.5),
+      share: 0.5,
       load: async () => fakeEye((v) => views.push(v)),
       now: fastClock(4),
     })
     expect(outcome).toBe('done')
-    expect(views.at(-1)?.t).toBeGreaterThan(4)
-    expect(views.at(-1)?.t).toBeLessThan(5)
+    expect(views.at(-1)?.t).toBeGreaterThan(2.5)
+    expect(views.at(-1)?.t).toBeLessThan(3.5)
     expect(views.at(-1)?.share).toBe(0.5)
     expect(views[0]).toMatchObject({ colours: FULL, mouse: { age: NEVER }, click: { age: NEVER } })
-  })
-
-  it('wakes no eyes when no check passes, or when checking fails', async () => {
-    for (const check of [async () => 0, async () => Promise.reject(new Error('detect'))]) {
-      let most = 0
-      await play(fakeTerminal(), {
-        checks: check(),
-        load: async () => fakeEye((v) => (most = Math.max(most, v.share))),
-        now: fastClock(10),
-      })
-      expect(most).toBe(0)
-    }
-  })
-
-  it('holds for a slow check, then shows its result', async () => {
-    let settle: (share: number) => void = () => undefined
-    const checks = new Promise<number>((resolve) => (settle = resolve))
-    let last = 0
-    await play(fakeTerminal(), {
-      checks,
-      load: async () =>
-        fakeEye((v) => {
-          last = v.t
-          if (v.t > 8) settle(1)
-        }),
-      now: fastClock(10),
-    })
-    expect(last).toBeGreaterThan(10)
   })
 
   it('mouse play aims the light and extends the splash, up to a limit', async () => {
@@ -332,7 +304,7 @@ describe('playSplash', () => {
     const outcome = await playSplash({
       terminal: term.terminal,
       colours: FULL,
-      checks: Promise.resolve(1),
+      share: 1,
       load: async () => {
         throw new Error('no wasm')
       },
@@ -524,12 +496,34 @@ describe('init with a splash', () => {
     expect(term.raw).toEqual([])
   })
 
-  it('Ctrl+C returns 130 and writes nothing', async () => {
+  it('plays last, after every line is printed and every file written', async () => {
+    const plain = await init()
+    const term = impatient()
+    const lines: string[] = []
+    let before = -1
+    const write = term.stdout.write.bind(term.stdout)
+    term.stdout.write = (text: string) => {
+      if (before < 0) before = lines.length
+      return write(text)
+    }
+    await init({ terminal: term.terminal, out: (line) => lines.push(line) })
+    expect(before).toBe(plain.lines.length)
+  })
+
+  it('does not play again when the config already exists', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'argus-splash-'))
+    await init({ cwd })
+    const term = fakeTerminal()
+    expect((await init({ cwd, terminal: term.terminal })).code).toBe(0)
+    expect(term.text()).toBe('')
+  })
+
+  it('Ctrl+C returns 130 with the setup complete', async () => {
+    const plain = await init()
     stubKill()
     const term = fakeTerminal()
     term.stdin.on('newListener', (event) => event === 'data' && setTimeout(() => term.type('\x03'), 50))
-    const { code, lines, entries } = await init({ terminal: term.terminal })
-    expect({ code, lines, entries }).toEqual({ code: 130, lines: [], entries: [] })
+    expect(await init({ terminal: term.terminal })).toEqual({ ...plain, code: 130 })
   })
 
   it('completes when the terminal fails', async () => {

@@ -247,20 +247,20 @@ marks. Masters live in `assets/brand/` (new), with exports in
 
 | ID | Asset | Creative brief | Production method | Priority |
 |---|---|---|---|---|
-| A1 | **Mark: "Ocellus"** | One eye-spot built from three concentric rings on a 24-unit grid: an outer ring (stroke 1.75), an iris ring (stroke 1.75), and a solid pupil offset 1 unit up and right so it reads as looking. The pupil is the only filled shape. Inside the outer ring, four tick marks at 45°, 135°, 225° and 315° stand for the four lanes and double as an instrument reticle. It must work as a single color at 16 px (ticks drop out below 20 px) and must not read as a target, a camera shutter or the Eye of Providence. No eyelashes, no almond eye outline, no peacock colors. | Hand SVG (Figma or direct path authoring). Optical-size variants for 16, 24 and 64+. | P0 |
-| A2 | **Wordmark "argus"** | Lowercase, set in Martian Mono at wdth 87.5, wght 560, tracking -1%. Redraw the `g` as a single-storey form whose bowl repeats the ocellus pupil offset. Outline to paths so it needs no font at runtime. There's also a lockup: mark + wordmark, with the gap equal to the iris diameter. "reviewer" is never part of the logo. It's a CLI name, not a brand. | Type then hand path edit. Monochrome only. | P0 |
+| A1 | **Mark: "Alert glance"** | A human eye in single-colour linework on a 24-unit grid: one continuous alert eye outline (stroke 2.0 at 24+), a circular iris (r 3.864, stroke 1.85) and a solid pupil offset up and right (r 1.8) so it reads as looking. The pupil is the only filled shape. It must work as a single color at 16 px and must not read as a target, camera shutter, peacock tail or Eye of Providence. No eyelashes, no reticle ticks, no peacock colors. The full mark adds a tiny idle glance and blink; optical small marks and icons stay still. | Hand SVG (Figma or direct path authoring). Optical-size variants for 16 (outline 2.35, iris 1.95, pupil 1.95) and 24 (outline 2.15, iris 1.9, pupil 1.85), plus the 64+ master. | P0 |
+| A2 | **Wordmark "argus"** | Lowercase, set in Martian Mono at wdth 87.5, wght 560, tracking -1%. Redraw the `g` as a single-storey form whose bowl repeats the mark's pupil offset. Outline to paths so it needs no font at runtime. There's also a lockup: mark + wordmark, with the gap equal to the iris diameter. "reviewer" is never part of the logo. It's a CLI name, not a brand. | Type then hand path edit. Monochrome only. | P0 |
 | A3 | **Status glyph set (6)**, the signature asset. Each status is an eye state, so the shape alone carries meaning. | `passed`: open eye, full pupil. `failed`: open eye with a diagonal strike through the pupil. `inconclusive`: half-lidded (upper lid line at 45% height, pupil half hidden). `blocked`: eye behind a horizontal bar, closed by policy. `unavailable`: dashed outer ring with an empty center, no instrument. `skipped`: closed lid, a single downward arc, resting by choice. Grid 16/20 px, stroke 1.5, round caps. Each one must pass the "glance in grayscale" test against the other five. | Hand SVG. Plus a **terminal/markdown fallback map** (§6.7) that stays one cell wide. | P0 |
 | A4 | **Evidence-strength glyphs (4)** | The `suspected → corroborated → exercised → reproduced` ladder as a 4-notch tally: notches filled left to right, mono, 12×12. This is what turns "proven vs guessed" into something you can read at a glance. | Hand SVG + Unicode fallback (`▱▱▱▱`, `▰▱▱▱` … `▰▰▰▰`). | P0 |
 | A5 | **Severity glyphs (4)**: bug, risk, nit, question | Geometric, not pictographic (no bug insect, no light bulb). bug = filled diamond. risk = outlined diamond with a center dot. nit = small open circle. question = open square. Shape-only distinction, and color is optional. | Hand SVG + Unicode fallback (`◆ ◈ ○ □`). | P0 |
 | A6 | **Lane glyphs (4)**: review, flow, app, a0 | review = two stacked diff lines with a margin bar. flow = three dots joined by a path. app = window frame with a cursor notch. a0 = a box with an arrow leaving it (delegation). Same 1.5 stroke system as A3. | Hand SVG. | P1 |
 | A7 | **UI chrome icons** (refresh, search, filter, settings, external, copy, chevrons, close, play, keyboard, ~20 total) | Commodity glyphs drawn on the same grid and stroke as A3 so the whole UI shares one hand. *Open question Q4:* taking these from Phosphor Regular 1.5 instead would save about 2 days with no brand cost. | Hand SVG, or Phosphor as the documented exception. | P1 |
-| A8 | **App icon** (desktop/desk app) | The ocellus in `on-accent` on a cobalt (`#2343F5`) squircle field. A faint sunk inner ring gives depth through a value step, not a gradient or gloss. Sizes: 1024 master, `.icns`, `.ico` (16-256), Linux 512/256/128 PNG. | Hand SVG to `iconutil`/ImageMagick export script committed as `scripts/build-icons.mjs`. | P1 |
+| A8 | **App icon** (desktop/desk app) | The alert-glance mark in `on-accent` on a cobalt (`#2343F5`) squircle field. The eye interior takes one value step down (`#1B30E5`), not a gradient or gloss. Sizes: 1024 master, `.icns`, `.ico` (16-256), Linux 512/256/128 PNG. | Hand SVG exported by `scripts/build-brand.mjs`. | P1 |
 | A9 | **Favicon set** (only if web `desk` or docs site ships) | `favicon.svg` with an internal `@media (prefers-color-scheme: dark)` swap, `favicon-32.png`, `apple-touch-icon.png` 180, `icon-512.png`, and a maskable variant with a 20% safe zone. | Exported from A1/A8. | P2 |
 | A10 | **Social preview 1280×640** | Not a "dark card with a logo". Use a **real redesigned verdict comment**, rendered and cropped at 2x, occupying the right 58%. The left side has the lockup and one line: "Reviews your PR, runs your app, shows the receipts." The bottom-left carries the spend figure from that real run in Martian Mono. No grid texture, no glow, no fabricated counts. Canvas `dark.canvas`. | Playwright render of an HTML template (`assets/brand/social.html`) fed by a recorded fixture manifest, so it can be regenerated. | P0 |
 | A11 | **README hero** | `<picture>` with light and dark sources ([GitHub docs](https://github.blog/developer-skills/github/how-to-make-your-images-in-markdown-on-github-adjust-for-dark-mode-and-light-mode/)). This is "anatomy of a verdict": the real comment, annotated with 3 callouts (verdict + proof strength / lanes / spend). Built as a real render, never a div mock-up. | Same Playwright template pipeline as A10, two themes. | P0 |
 | A12 | **Demo media** | Re-record as **scripted, deterministic** terminal casts with [VHS](https://github.com/charmbracelet/vhs) `.tape` files committed under `assets/demo/`. Cast 1: `init`. Cast 2: `run` on a **cache hit** ($0.000000, which is the pitch and costs nothing to record). Cast 3: `verify` lane summary. Use a clean profile shell, fixed terminal theme from §6.1, Martian Mono, and 1100 px width. Ship MP4/WebM via GitHub video upload, with a GIF fallback of 3 MB or less. Optional: one browser cast of the desk evidence viewer. | VHS + Playwright video. Never a live personal terminal. | P0 |
 | A13 | **Empty-state illustrations (4)** | Monoline, same stroke as A3, max 2 tones (ink-3 + accent), 160×120. (1) "No runs yet": a closed-lid ocellus over a blank ledger line. (2) "No OpenRouter key": an ocellus with an unthreaded key tick. (3) "Nothing to heal": an open eye over a level line. (4) "Manifest unreadable": an eye over a torn ledger edge. Each one pairs with a command to copy. | Hand SVG. | P1 |
-| A14 | **Motion assets** | (a) **Scan**: while a lane runs, the pupil drifts along the iris ring (1.6 s loop, ease-in-out). (b) **Blink-to-state**: when a lane resolves, the lid closes and reopens into the final status glyph (260 ms). (c) **Terminal spinner**: 4 frames `◌ ◍ ◎ ◉` at 120 ms. (d) **Tally tick** when the cost ledger increments (the number rolls, 180 ms). Reduced-motion fallbacks: static half-lid for running, an instant swap for resolve. | SVG + CSS keyframes (no Lottie, no JS animation library). Terminal frames in code. | P1 |
+| A14 | **Motion assets** | (a) **Scan**: while a lane runs, the pupil drifts along the iris ring (1.6 s loop, ease-in-out). (b) **Blink-to-state**: when a lane resolves, the lid closes and reopens into the final status glyph (260 ms). (c) **Terminal spinner**: 4 frames `◌ ◍ ◎ ◉` at 120 ms. (d) **Tally tick** when the cost ledger increments (the number rolls, 180 ms). (e) **Idle glance**: the full mark rests, glances left, glances right and blinks once every 7.2 s (ease-in-out). Reduced-motion fallbacks: static half-lid for running, an instant swap for resolve, and no animation on the mark. | SVG + CSS keyframes (no Lottie, no JS animation library). The mark idle source is Blood in `assets/brand/eye-motion/`; its generated CSS is committed as `motion.css` and inlined only into full-mark exports. Terminal frames in code. | P1 |
 | A15 | **Type assets** | Self-hosted, subset WOFF2 of Schibsted Grotesk (wght 400-700 + italic 400) and Martian Mono (wght 400-600, wdth 87.5-100), with OFL license files. Latin + Latin-1 + arrows/box-drawing for Mono. | `glyphhanger`/`pyftsubset`. Budget in §10. | P1 |
 | A16 | **Comment glyph images** (experiment) | Optional SVG versions of A3/A4 hosted at a tag-pinned `raw.githubusercontent.com/duketopceo/Argus/<tag>/assets/brand/glyphs/*.svg` and embedded with `<img height="14" alt="passed">`. They appear only if Q3 approves it. The Unicode fallback stays the default. | Exported from A3. | P2 |
 | A17 | **HTML run report template** | A self-contained `report.html` (inline CSS/JS/fonts subset, no network) written next to `run-manifest.json`, uploaded with the workflow artifacts and linked from the comment. It is the consumer-facing evidence viewer (§7.6). | Template in `src/report/html.ts`. | P2 (ceiling) |
@@ -326,7 +326,7 @@ never used for status. Status gets three restrained semantic hues
 (passed / failed / caution), and the shape of the **eye-state glyphs** carries
 meaning on its own. The memorable move is that each lane is literally an eye,
 open, shut, half-lidded or barred, so Argus's honesty rule becomes something
-you can see. The myth gives the brand a story without decoration.
+you can see. The product mark is a human eye caught mid-glance, the one open eye that never stops watching. The myth gives the brand a story without decoration.
 
 ### 5.2 Reference lock
 
@@ -502,8 +502,8 @@ Rules:
 
 ### 6.5 Motion
 
-Motion has three jobs: feedback, continuity and status change. Anything else is
-cut.
+Motion has four jobs: feedback, continuity, status change and the mark's idle
+glance. Anything else is cut.
 
 | Token | Duration | Easing | Use |
 |---|---|---|---|
@@ -518,11 +518,13 @@ cut.
   slide (a log must never move under the reader).
 - Polling refreshes never animate unchanged rows. Keep the current
   `verifyKey` fingerprinting.
-- `prefers-reduced-motion: reduce` makes every duration 0 and every loop a
-  static glyph (half-lid for "running").
+- The full product mark runs one 7.2 s idle loop: glance left, glance right,
+  return, one blink. Optical 16/24 marks, app icons and the favicon stay still.
+- `prefers-reduced-motion: reduce` makes every duration 0, every loop a static
+  glyph (half-lid for "running"), and removes the mark animation.
 - TUI: no animation except the spinner (A14c), and only while a child process
   runs. `ARGUS_NO_SPINNER=1` / non-TTY output prints line-based progress.
-- **One exception: the `init` splash.** Plain `argus-reviewer init` opens with
+- **One exception: the `init` splash.** Plain `argus-reviewer init` ends with
   a full-screen eye (`src/ui/splash.ts`, drawn by `assets/splash/`). It may use
   lashes, an almond outline, peacock colors and a light beam, and may draw at
   30 frames per second. It is a picture of Argus the watcher, **not a mark**:
@@ -532,9 +534,10 @@ cut.
     256 colors.
     CI, pipes, `--json`, `NO_COLOR`, `--no-color`, `--no-splash`,
     `ARGUS_NO_SPLASH=1` and `ARGUS_NO_SPINNER=1` go straight to the checklist.
+  - It plays only after a new config is written and the checklist is printed,
+    and leaves that checklist on screen. It never delays setup.
   - Any key ends it, and every exit restores the terminal. Left alone it ends
-    in about five seconds, or three seconds after the slowest check. Playing
-    with the mouse extends it to at most 20 seconds.
+    in three seconds. Playing with the mouse extends it to at most 20 seconds.
   - Its small eyes wake only for environment checks that passed.
 
 ### 6.6 Iconography rules

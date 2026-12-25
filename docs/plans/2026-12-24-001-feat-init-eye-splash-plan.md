@@ -13,7 +13,7 @@ execution: code
 ## Goal Capsule
 
 **Objective:** a person who runs `argus-reviewer init` in a capable terminal
-meets Argus, the hundred-eyed watcher, for a few seconds before the checklist.
+meets Argus, the hundred-eyed watcher, for three seconds after the checklist.
 Everyone else sees exactly what they see today.
 
 **Means:** play the Blood-language eye, compiled to WebAssembly, from a small
@@ -33,7 +33,7 @@ terminal altered.
 
 ### Summary
 
-`init` opens with a full-screen animated eye while it checks the environment.
+`init` ends with a full-screen animated eye for three seconds.
 Small eyes wake as checks pass. Then the terminal is restored and the current
 checklist prints unchanged.
 
@@ -55,7 +55,9 @@ is named for Argus Panoptes, and nothing in the first run shows that.
 
 ### Requirements
 
-- **R1.** `argus-reviewer init` plays the splash once, before it writes any file.
+- **R1.** `argus-reviewer init` plays the splash once, after a new config
+  is written and the checklist is printed. It does not play when the config
+  already existed (session-settled: user-directed; replaces playing it first).
 - **R2.** The splash is skipped unless every condition holds: stdin and stdout
   are terminals, no `CI` or `GITHUB_ACTIONS`, colour is on, the terminal
   reports at least 256 colours or has a `TERM` known to have 24-bit colour, the size is at least 60x20, and `--json`,
@@ -63,13 +65,12 @@ is named for Argus Panoptes, and nothing in the first run shows that.
   are absent.
 - **R3.** A quarter of the small eyes wake for each check that passes:
   OpenRouter key, Playwright browser, `gh` auth, Agent Zero.
-- **R4.** Any key ends the splash at once. It ends by itself after about five
-  seconds. Mouse play extends it, to at most 20 seconds, unless a check is
-  still running.
+- **R4.** Any key ends the splash at once. It ends by itself after three
+  seconds. Mouse play extends it, to at most 20 seconds.
 - **R5.** Every exit restores the main screen, cursor, mouse mode and raw mode.
   This covers a key, the timer, Ctrl+C, SIGTERM, SIGHUP and a render failure.
-- **R6.** Ctrl+C during the splash ends the command as an interrupt, with no
-  files written.
+- **R6.** Ctrl+C during the splash ends the command as an interrupt. The setup
+  is already complete.
 - **R7.** After the splash, or when it is skipped or fails, `init` prints the
   same lines, writes the same files and returns the same code as before.
 - **R8.** `DESIGN.md` records the eye as a splash-only exception. The Ocellus
@@ -83,7 +84,7 @@ is named for Argus Panoptes, and nothing in the first run shows that.
 - **AE2.** Covers R3. With no key, no browser, no `gh` and no Agent Zero, the
   caption stays at "0 of N eyes awake".
 - **AE3.** Covers R5, R6. Ctrl+C mid-splash exits by SIGINT, restores the
-  terminal and leaves the directory empty.
+  terminal and leaves the files and checklist in place.
 
 ### Scope Boundaries
 
@@ -106,8 +107,8 @@ is named for Argus Panoptes, and nothing in the first run shows that.
   carries Blood's MIT notice because its standard library is compiled in.
 - **KTD3. The WASM only draws.** It has no imports, so it cannot reach files,
   network or the terminal. TypeScript owns input, timing and restore.
-- **KTD4. Play before the writes**, with `detectEnvironment` running
-  alongside. Detection takes no longer than today, and R6 follows from order.
+- **KTD4. Play last.** `init` has nothing left to do, so the splash cannot
+  delay or lose any of its work.
 - **KTD5. Detect 24-bit colour with Node's `WriteStream.getColorDepth`.** The
   eye has no 16-colour form, so weaker terminals get the plain checklist.
 - **KTD6. Re-raise signals after restoring**, so the shell sees the real
@@ -146,7 +147,7 @@ give captions of 0 and all.
 **Approach:** `splashAllowed` is pure. `playSplash` takes a terminal and a
 promise of the passed-check count. It resolves when finished and never throws.
 **Test scenarios:** each skip rule alone; key ends it; mouse reports do not,
-even split across chunks; the timer ends it; a slow check holds it; restore is
+even split across chunks; the timer ends it; restore is
 written once after key, timer, Ctrl+C, signal and render failure; listeners
 are removed.
 **Verification:** `tests/unit/splash.test.ts`.

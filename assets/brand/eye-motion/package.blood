@@ -1,0 +1,6 @@
+Package {
+    name: "eye_motion"
+    version: "0.1.0"
+    entry: "eye_motion.main"
+    toolchain: "0.0.20"
+}

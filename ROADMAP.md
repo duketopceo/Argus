@@ -1,55 +1,93 @@
 # Argus Roadmap
 
-**Post-launch phase plan:** [`docs/plans/2026-09-14-006-feat-post-launch-roadmap-plan.md`](docs/plans/2026-09-14-006-feat-post-launch-roadmap-plan.md)
+**Current as of 2026-12-25.** Main is at `79b992d` after #237 and #239. This file is
+the single orientation view; detailed units stay in the linked plans, and the
+older overlay table is historical, not live.
 
-## Unit overlay: difficulty, feasibility, simpler alternative (2026-10-10)
+## Definition of done
 
-Overlay on the live roadmap plan's units (U-IDs are that plan's). Statuses in
-the table are current as of the 2026-10-10 overlay date above; the 2026-10-04
-competitive plan (U1-U16), the 2026-10-06 LOC audit and the 2026-10-08
-install-pathway plan carry their own unit lists and are summarised at the end
-(their status snapshots are historical, of their own dates). Judgements are
-mine, from reading the plans and code, not measured.
+Argus is at the next stable milestone when all four are true:
 
-| Unit | Status | Difficulty | Feasibility (what could block it) | Simpler alternative |
-|---|---|---|---|---|
-| U1-U4 Proof, demo, OIDC release, clean-install smoke | shipped | easy | none left | None; keep. |
-| U5-U6 Evidence linkage, sandbox probes | shipped | medium: probes must stay env-sanitised | Sandbox escape risk stays the standing concern | Probes already reuse CI results; do not add a second runner. |
-| U7 Live A0 verification | blocked | hard: needs a live Agent Zero host round trip | Blocked on #53 and the upstream marketplace listing (agent0ai/a0-plugins#572) | Keep the `inconclusive` seam as the shipped answer; skip live verification until upstream lands. |
-| U8 A0 scope and cost controls | shipped (seam) | medium | Depends on U7 for real data | Reuse the review lane budget in `src/vision/` instead of a separate A0 meter. |
-| U9 Runner health dashboard | open | medium: new data source (`gh` runner API) | Runner API needs org admin scope; local-only view is always possible | Show runner state from `live.ndjson` only and add a Spend-style panel in `electron/ui/views/`; skip the GitHub API. |
-| U10 Org spend alerts and caps | open | medium | Needs persistent cross-run storage; no server by design | Per-repo cap in `argus-reviewer.config.ts` plus a CI step that sums prior run manifests; no org service. |
-| U11 GHE and GitLab | open | hard: comment/status surface is GitHub-shaped in `action/sticky-comment.cjs` | GitLab API differences; no test tenant | GHE only (same API). Drop GitLab until asked. |
+1. **Review trust loop is closed.** Review health is visible on pull-request
+   runs, policy is declarative on the base branch, and the confidence floor is
+   enforced in the shipped reviewer. A skipped workflow is never green.
+2. **First run reaches a receipt.** A new user can install, connect an
+   OpenRouter key or BYOK key, write repository secrets only with confirmation,
+   and receive a real first review on the last commit, falling back as planned.
+   Receipt failure still opens the onboarding PR and reports the failure.
+3. **Release and pin are current.** The merged work is versioned, changelogged,
+   tagged, published, and `.github/workflows/argus-reviewer.yml` points at that
+   release rather than v0.5.0.
+4. **The frontier is explicit.** Remaining scale and ecosystem work is either
+   scheduled with an owner or deliberately parked with a demand trigger.
 
-Cross-cutting simplifications worth doing before new units:
+## Now: land the rework stack
 
-- `src/cli.ts` (about 4.9k lines, `cmdCodeReview` about 1.1k inline) is the
-  biggest cost per unit; split per command before U9-U11 (LOC audit plan).
-- `action/sticky-comment.cjs` and `src/report/comment.ts` render the same
-  comment twice; `tests/unit/comment-golden.test.ts` pins their output parity.
-  A single bundled renderer would delete the duplicate and that golden gate —
-  while `check:parity` (the committed `action/parity.cjs` freshness check)
-  stays for as long as the bundle is committed.
-- Hand-maintained surfaces: the desk (`electron/ui/`), the HTML report
-  (`src/report/html.ts`) and the TUI (`scripts/watch.mjs`) each re-implement
-  the tally meter and glyph rows. Token CSS is shared; markup is not.
+| Work | PR / branch | State on 2026-12-25 | Done when |
+|---|---|---|---|
+| Fail-closed review health (Idea 1) | #236 `feat/fail-closed-review-health` | Approved, merge conflict (`DIRTY`) | Rebased; tests pass; four outcomes; `argus-reviewer/health` is separate; explicit no-op only; workflow/job skip stays fail-closed; head move goes red |
+| Declarative base-branch policy (Idea 2) | #238 `feat/base-branch-declarative-policy` | All normal checks green, `REVIEW_REQUIRED` | Human review accepted; base-commit policy load, protocol hash, and trust boundary verified |
+| First-receipt onboarding (Idea 3) | #241 `feat/onboarding-first-receipt` | `CHANGES_REQUESTED` (CodeRabbit), Cursor requests human review | Valid review findings resolved; high-risk human review; full flow and receipt acceptance criteria pass |
+| Init eye splash finish | #239 `feat/init-splash-finish` | Merged (`79b992d`) | Done |
+| Alert glance eye | #237 `feat/alert-glance-eye` | Merged (`5c782b4`) | Done |
 
-Other plans: competitive U1 heal write-back and U5 `@argus fix` are
-medium-hard (they write to the user's repo; need a push-permission story).
-U12 MCP server and U13 session replay are the first candidates to cut: large
-surface for unproven demand. Install-pathway U5/U6 (Worker deployment, App
-registration) are blocked on the owner's Cloudflare and GitHub App accounts.
+The old pinned `argus-reviewer` check on these PRs runs v0.5.0. Its
+below-confidence-floor findings are known noise; do not weaken current code or
+configuration to satisfy that old check. The fix is the release-and-pin step
+below.
 
+## Next: release and pin
 
-Newer plans: [`docs/plans/2026-10-04-0003-feat-competitive-roadmap-plan.md`](docs/plans/2026-10-04-0003-feat-competitive-roadmap-plan.md), [`docs/plans/2026-10-07-1900-feat-review-polish-scale-plan.md`](docs/plans/2026-10-07-1900-feat-review-polish-scale-plan.md), [`docs/plans/2026-10-08-001-feat-install-pathway-coverage-rollout-plan.md`](docs/plans/2026-10-08-001-feat-install-pathway-coverage-rollout-plan.md). Competitive evidence: [`docs/competitive-review.md`](docs/competitive-review.md).
+1. Merge #239 when green.
+2. Rebase #236, resolve conflicts, rerun its tests, and merge.
+3. Land #238 and #241 after human review; resolve only reproduced review
+   findings.
+4. Run the repository checks, the action contract, and a representative
+   dogfood PR. Confirm the health outcome and blocker gate behave as designed.
+5. Bump `package.json`, update `CHANGELOG.md`, tag the first release after
+   v0.5.0, and publish through the release workflow.
+6. Move `.github/workflows/argus-reviewer.yml` from v0.5.0 to the new tag.
+   Confirm a pull-request run publishes `argus-reviewer/health`, and that a
+   skipped-by-design disabled action is the only non-red no-op.
 
-Status snapshot (2026-10-11, v0.5.0 released 2026-10-07):
+## Then: scale and ops backlog
 
-- **P1 Proof & adoption — shipped.** Demo assets, npm OIDC trusted publishing, clean-install smoke in CI.
-- **P2 Execution-backed review — shipped.** Probe lane ("reproduced, not suspected"), sandbox regression probes feed the verdict.
-- **P3 A0 depth — partly shipped.** [a0-plugin-argus](https://github.com/duketopceo/a0-plugin-argus) live; upstream marketplace listing still pending agent0ai/a0-plugins#572. The `verify --a0` seam shipped with #102 and reports `inconclusive` by design; the live host round-trip (#53) was closed as proven on 2026-10-01 via #109.
-- **P4 Scale — open.** Issues #21–#23.
-- **Since v0.3.1:** v0.4.x (GitHub App onboarding, `init --pr`) and v0.5.0 (nit consolidation, deterministic rules lane, `scan`, eval corpus, incremental review, `@argus fix`). See [`CHANGELOG.md`](CHANGELOG.md) for unreleased work.
+These are the remaining units worth sequencing after the release gate.
 
-Working rule: each phase gets its own detailed plan under `docs/plans/` when picked up;
-this file stays a pointer plus status so agents can orient in one read.
+| Priority | Unit | Scope | First slice |
+|---|---|---|---|
+| P1 | U9 Runner health dashboard | Show runner state without adding a server | Read `live.ndjson` first; add a desk panel before any GitHub runner API |
+| P1 | U10 Org spend alerts and caps | Cross-run budget visibility with no server | Per-repo config plus a CI step summing prior run manifests |
+| P2 | U11 GitHub Enterprise | Same GitHub API surface | GHE only; defer GitLab until there is demand and a test tenant |
+| P2 | A0 verification follow-up | Keep the shipped `inconclusive` seam truthful | #53 was proven via #109; track upstream marketplace listing agent0ai/a0-plugins#572 |
+| Parked | U12 MCP server | New protocol surface | Revisit only with named user demand |
+| Parked | U13 Session replay viewer | New UI surface | Revisit only with named user demand |
+
+## Plan and brainstorm ledger
+
+- Fail-closed health, base policy, and first-receipt decisions:
+  [`docs/plans/2026-12-25-0101-feat-onboarding-first-receipt-plan.md`](docs/plans/2026-12-25-0101-feat-onboarding-first-receipt-plan.md)
+- Init eye splash:
+  [`docs/plans/2026-12-24-001-feat-init-eye-splash-plan.md`](docs/plans/2026-12-24-001-feat-init-eye-splash-plan.md)
+- Post-launch proof, execution-backed review, A0 depth, scale:
+  [`docs/plans/2026-09-14-006-feat-post-launch-roadmap-plan.md`](docs/plans/2026-09-14-006-feat-post-launch-roadmap-plan.md)
+- Competitive roadmap:
+  [`docs/plans/2026-10-04-0003-feat-competitive-roadmap-plan.md`](docs/plans/2026-10-04-0003-feat-competitive-roadmap-plan.md)
+- Review polish and scale:
+  [`docs/plans/2026-10-07-1900-feat-review-polish-scale-plan.md`](docs/plans/2026-10-07-1900-feat-review-polish-scale-plan.md)
+- Install pathway coverage and rollout:
+  [`docs/plans/2026-10-08-001-feat-install-pathway-coverage-rollout-plan.md`](docs/plans/2026-10-08-001-feat-install-pathway-coverage-rollout-plan.md)
+- Insight-first open-source review requirements:
+  [`docs/brainstorms/2026-09-23-insight-first-open-source-review-requirements.md`](docs/brainstorms/2026-09-23-insight-first-open-source-review-requirements.md)
+
+## Historical snapshot
+
+Shipped before this roadmap: v0.4.x GitHub App onboarding and `init --pr`;
+v0.5.0 nit consolidation, deterministic rules, `scan`, eval corpus, incremental
+review, `@argus fix`, per-path instructions, `code-review --base`, keep-alive,
+heal write-back, and the generated-spec lane. See [`CHANGELOG.md`](CHANGELOG.md)
+for the authoritative history.
+
+Working rule: each new phase gets a detailed plan under `docs/plans/` before
+code; this file stays a short pointer plus live status so an agent can orient
+in one read.
