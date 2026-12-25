@@ -522,6 +522,18 @@ cut.
   static glyph (half-lid for "running").
 - TUI: no animation except the spinner (A14c), and only while a child process
   runs. `ARGUS_NO_SPINNER=1` / non-TTY output prints line-based progress.
+- **One exception: the `init` splash.** Plain `argus-reviewer init` opens with
+  a full-screen eye (`src/ui/splash.ts`, drawn by `assets/splash/`). It may use
+  lashes, an almond outline, peacock colors and a light beam, and may draw at
+  30 frames per second. It is a picture of Argus the watcher, **not a mark**:
+  A1 stays the only product mark, and nothing from the splash may appear in an
+  icon, glyph, comment, report, desk screen or marketing lockup.
+  - It plays only in an interactive 24-bit color terminal of 60x20 or larger.
+    CI, pipes, `--json`, `NO_COLOR`, `--no-color`, `--no-splash`,
+    `ARGUS_NO_SPLASH=1` and `ARGUS_NO_SPINNER=1` go straight to the checklist.
+  - Any key ends it, it ends by itself in about five seconds, and every exit
+    restores the terminal.
+  - Its small eyes wake only for environment checks that passed.
 
 ### 6.6 Iconography rules
 

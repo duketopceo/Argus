@@ -5,6 +5,7 @@ import { TargetProcess } from '../driver/target.js';
 import { VisionClient } from '../engine/loop.js';
 import { runRules } from '../review/rules.js';
 import { type ErrorCode } from '../ui/errors.js';
+import { type SplashTerminal } from '../ui/splash.js';
 import { type Styler } from '../ui/style.js';
 export interface CliDeps {
     cwd?: string;
@@ -30,6 +31,11 @@ export interface CliDeps {
     columns?: number;
     /** Sleep step for the --keep-alive debug hold; injectable for tests. */
     sleep?: (ms: number) => Promise<void>;
+    /**
+     * The terminal for the `init` splash. Defaults to `process` when `out` is
+     * not injected, and to none when it is.
+     */
+    terminal?: SplashTerminal;
 }
 export interface Ctx {
     cwd: string;

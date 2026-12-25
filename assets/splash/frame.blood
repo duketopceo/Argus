@@ -1,0 +1,58 @@
+namespace eyeball
+
+/// A cell's column in eye half-widths from the eye's middle, for a WebAssembly host's mouse.
+@export("eyeball_aim_x")
+pub fn aim_x(cols: u32, rows: u32, col: u32) -> f64 {
+    if cols == 0 || rows == 0 { return 0.0 }
+    (col.to_f64() - (cols - 1).to_f64() / 2.0) / 2.0 / eye_scale(cols.to_u64(), rows.to_u64())
+}
+
+/// A cell's row in the same units.
+@export("eyeball_aim_y")
+pub fn aim_y(cols: u32, rows: u32, row: u32) -> f64 {
+    if cols == 0 || rows == 0 { return 0.0 }
+    let scale = eye_scale(cols.to_u64(), rows.to_u64())
+    (row.to_f64() - eye_middle(rows.to_u64(), scale)) / scale
+}
+
+/// The eye's mood at `t` with the light at one spot and the latest click `click_age` seconds old.
+/// A click on the sky earns a smile and a ring of light. A click on the eye makes it water.
+pub fn mood_at(t: f64, light_x: f64, light_y: f64, awake: f64, click_x: f64, click_y: f64, click_age: f64) -> Mood {
+    let gaze = gaze_at(light_x, light_y)
+    let wet = on_eye(click_x, click_y, Mood {})
+    let touched = if wet { click_age } else { 100.0 }
+    let joy = if wet { 0.0 } else { std.f64.smoothstep(0.0, 0.5, 1.0 - 0.45 * click_age) }
+    let flinch = if touched < 0.40 { std.f64.sin(std.f64.PI * touched / 0.40) } else { 0.0 }
+    Mood {
+        x: gaze.0, y: gaze.1,
+        open: blink(t) * (1.0 - 0.55 * flinch),
+        smile: std.f64.max(resting_smile(t), joy),
+        light_x, light_y, beam: 0.85 + 0.15 * joy, awake,
+        wave_a: Wave { x: click_x, y: click_y, age: click_age, wet },
+        water: std.f64.smoothstep(0.0, 0.25, touched) * (1.0 - std.f64.smoothstep(3.0, 6.0, touched)),
+        tear: touched - 0.5,
+        tear_x: std.f64.clamp(click_x * 0.7, -0.55, 0.55),
+    }
+}
+
+/// How far the waking has gone for a share of the small eyes, from 0 to 1. A sky holds fewer
+/// than 100 when it is small. The last 4 steps let the final eye finish opening.
+pub fn awake_for(share: f64, total: u64) -> f64 {
+    let k = std.f64.clamp(share, 0.0, 1.0)
+    k * total.to_f64() + 4.0 * std.f64.smoothstep(0.96, 1.0, k)
+}
+
+/// Draws one frame into `out` for a WebAssembly host. Returns its length, or 0 if it does not fit.
+/// `share` is how many small eyes are awake, from 0 to 1. `click_age` is in seconds; 100 or more means no click.
+@export("eyeball_frame")
+pub fn frame(mut out: [u8], cols: u32, rows: u32, mono: u32, t: f64, light_x: f64, light_y: f64, share: f64, click_x: f64, click_y: f64, click_age: f64) -> u32 {
+    if cols == 0 || rows == 0 || cols > 1000 || rows > 1000 || !(t >= 0.0 && t <= 1e6) || !(click_age >= 0.0) { return 0 }
+    let awake = awake_for(share, perches(cols.to_u64(), rows.to_u64()).len())
+    let mood = mood_at(t, light_x, light_y, awake, click_x, click_y, click_age)
+    let bytes = std.bytes.Bytes.new()
+    paint(mut bytes, render(t, mood, cols.to_u64(), rows.to_u64()), cols.to_u64(), "\n", mono != 0)
+    if bytes.len() > out.len { return 0 }
+    let from = bytes.view_of()
+    for i in 0..from.len { out[i] = from[i] }
+    from.len.to_u32()
+}

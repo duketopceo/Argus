@@ -1,0 +1,791 @@
+/// Argus as an animated ASCII eye: a peacock iris whose beam of light follows the mouse, while
+/// a hundred small eyes wake around it as steps finish.
+namespace eyeball
+
+const DEFAULT_FPS: u64 = 30
+const BLINK_EVERY: f64 = 5.5
+const BLINK_START: f64 = 4.8
+const BLINK_LENGTH: f64 = 0.42
+const IDLE_AFTER: f64 = 4.0
+const IRIS: f64 = 0.35
+const IRIS_Y: f64 = -0.07
+const RAMP: str = ".:-=+*#%@"
+const LASHES: u64 = 17
+const EYES: u64 = 100
+const STEPS: u64 = 5
+const WAVE_LIFE: f64 = 2.2
+const TEAR_LIFE: f64 = 3.6
+const EDGE: u64 = 26
+const STEP_EVERY: f64 = 5.0
+
+@derive(Copy)
+pub struct Rgb { pub r: f64, pub g: f64, pub b: f64 }
+
+const WHITE: Rgb = Rgb { r: 255.0, g: 252.0, b: 244.0 }
+const GOLD: Rgb = Rgb { r: 255.0, g: 200.0, b: 96.0 }
+const VIOLET: Rgb = Rgb { r: 116.0, g: 96.0, b: 226.0 }
+const TEAL: Rgb = Rgb { r: 40.0, g: 206.0, b: 204.0 }
+const BRONZE: Rgb = Rgb { r: 234.0, g: 164.0, b: 72.0 }
+const EMERALD: Rgb = Rgb { r: 22.0, g: 118.0, b: 92.0 }
+const PUPIL: Rgb = Rgb { r: 22.0, g: 18.0, b: 58.0 }
+const WATER: Rgb = Rgb { r: 176.0, g: 232.0, b: 246.0 }
+const LIGHT: Rgb = Rgb { r: 255.0, g: 222.0, b: 150.0 }
+const PEARL: Rgb = Rgb { r: 240.0, g: 238.0, b: 234.0 }
+const BLUSH: Rgb = Rgb { r: 240.0, g: 178.0, b: 160.0 }
+const LID: Rgb = Rgb { r: 214.0, g: 142.0, b: 122.0 }
+const LASH: Rgb = Rgb { r: 255.0, g: 214.0, b: 160.0 }
+const NIGHT: Rgb = Rgb { r: 14.0, g: 18.0, b: 44.0 }
+const DAWN: Rgb = Rgb { r: 104.0, g: 58.0, b: 62.0 }
+
+/// One character with its ink and paper colours.
+@derive(Copy, Eq)
+pub struct Cell { pub ch: u8, pub ir: u8, pub ig: u8, pub ib: u8, pub pr: u8, pub pg: u8, pub pb: u8 }
+
+/// A ring spreading from a click: light in the sky, or water (`wet`) on the eye itself.
+/// `age` is in seconds; past `WAVE_LIFE` it is gone.
+@derive(Copy)
+pub struct Wave { pub x: f64 = 0.0, pub y: f64 = 0.0, pub age: f64 = 100.0, pub wet: bool = false }
+
+/// Everything about the eye's expression at one moment.
+@derive(Copy)
+pub struct Mood {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub open: f64 = 1.0
+    pub smile: f64 = 0.0
+    /// Where the beam lands, in eye half-widths from the middle of the eye.
+    pub light_x: f64 = 0.0
+    pub light_y: f64 = 0.0
+    pub beam: f64 = 0.0
+    /// How many small eyes are awake; a fraction is one still opening.
+    pub awake: f64 = 0.0
+    pub wave_a: Wave = Wave {}
+    pub wave_b: Wave = Wave {}
+    pub wave_c: Wave = Wave {}
+    /// How wet the eye is, from 0 to 1.
+    pub water: f64 = 0.0
+    /// Seconds since a tear began, and where along the lower lid it hangs.
+    pub tear: f64 = 100.0
+    pub tear_x: f64 = 0.0
+}
+
+/// A damped spring that carries the gaze to its target.
+@derive(Copy)
+pub struct Spring { pub at: f64 = 0.0, pub speed: f64 = 0.0 }
+
+pub fn Spring.toward(s: Spring, target: f64, dt: f64) -> Spring {
+    let speed = s.speed + ((target - s.at) * 70.0 - s.speed * 14.0) * dt
+    Spring { at: s.at + speed * dt, speed }
+}
+
+pub fn mix(a: Rgb, b: Rgb, amount: f64) -> Rgb {
+    let k = std.f64.clamp(amount, 0.0, 1.0)
+    Rgb { r: std.f64.lerp(a.r, b.r, k), g: std.f64.lerp(a.g, b.g, k), b: std.f64.lerp(a.b, b.b, k) }
+}
+
+priv fn shade(c: Rgb, k: f64) -> Rgb { Rgb { r: c.r * k, g: c.g * k, b: c.b * k } }
+
+/// Rounds to steps of 4 so neighbouring cells share colours and frames stay small.
+priv fn channel(x: f64) -> u8 { std.f64.floor(std.f64.clamp(x, 0.0, 255.0) / 4.0).to_u8() * 4 }
+
+priv fn cell(ch: u8, ink: Rgb, paper: Rgb) -> Cell {
+    Cell {
+        ch,
+        ir: channel(ink.r), ig: channel(ink.g), ib: channel(ink.b),
+        pr: channel(paper.r), pg: channel(paper.g), pb: channel(paper.b),
+    }
+}
+
+/// A repeatable value in [0, 1) for three integers.
+pub fn noise(a: u64, b: u64, c: u64) -> f64 {
+    let mask: u64 = 0xFFFF_FFFF
+    let value: u64 = 2_166_136_261
+    let parts: [u64; 3] = [a, b, c]
+    for part in parts {
+        value = ((value ^ (part & mask)) * 16_777_619) & mask
+        value ^= value >> 13
+    }
+    ((value * 2_654_435_761) & mask).to_f64() / 4_294_967_296.0
+}
+
+/// Smooth noise around a circle of `count` points, so iris fibres have no seam.
+priv fn fibre(turn: f64, count: u64, seed: u64) -> f64 {
+    let at = std.f64.fract(turn) * count.to_f64()
+    let low = std.num.min(std.f64.floor(at).to_u64(), count - 1)
+    let blend = std.f64.smoothstep(0.0, 1.0, at - low.to_f64())
+    std.f64.lerp(noise(low, seed, 0), noise((low + 1) % count, seed, 0), blend)
+}
+
+/// Lid opening from the blink clock: 1 is open, 0 is shut.
+pub fn blink(t: f64) -> f64 {
+    let phase = std.f64.rem_euclid(t, BLINK_EVERY)
+    if phase < BLINK_START || phase > BLINK_START + BLINK_LENGTH { return 1.0 }
+    let close = std.f64.sin(std.f64.PI * (phase - BLINK_START) / BLINK_LENGTH)
+    1.0 - close * close
+}
+
+/// A slow smile that comes and goes.
+pub fn resting_smile(t: f64) -> f64 {
+    let wave = 0.5 - 0.5 * std.f64.cos(t * 0.6)
+    wave * wave * 0.7
+}
+
+/// Where the beam sweeps when the mouse is still, like a slow lighthouse.
+pub fn sweep(t: f64) -> (f64, f64) {
+    let angle = -std.f64.HALF_PI + 1.25 * std.f64.sin(t * 0.38)
+    (1.5 * std.f64.cos(angle), 1.3 * std.f64.sin(angle))
+}
+
+/// The gaze that goes with a light at this spot.
+pub fn gaze_at(light_x: f64, light_y: f64) -> (f64, f64) {
+    (std.f64.clamp(light_x / 0.9, -1.0, 1.0), std.f64.clamp(light_y / 0.6, -1.0, 1.0))
+}
+
+/// How brightly one ring lights a point: a flash at first, then a thinning circle.
+pub fn wave_at(u: f64, v: f64, w: Wave) -> f64 {
+    if w.wet || w.age < 0.0 || w.age >= WAVE_LIFE { return 0.0 }
+    let away = std.f64.hypot(u - w.x, v - w.y)
+    let radius = 1.9 * (1.0 - std.f64.exp(-1.3 * w.age))
+    let fade = 1.0 - std.f64.smoothstep(0.0, WAVE_LIFE, w.age)
+    let ring = (away - radius) / (0.045 + 0.05 * w.age)
+    let echo = (away - radius * 0.72) / 0.04
+    let flash = away / 0.16
+    let glow = std.f64.exp(-ring * ring) + 0.35 * std.f64.exp(-echo * echo)
+        + std.f64.exp(-flash * flash) * std.f64.exp(-7.0 * w.age)
+    std.f64.clamp(glow * fade, 0.0, 1.0)
+}
+
+pub fn waves_at(u: f64, v: f64, mood: Mood) -> f64 {
+    std.f64.max(wave_at(u, v, mood.wave_a), std.f64.max(wave_at(u, v, mood.wave_b), wave_at(u, v, mood.wave_c)))
+}
+
+/// How far one water ring bends a point sideways and down, and how much it glints.
+priv fn ripple(u: f64, v: f64, w: Wave) -> (f64, f64, f64) {
+    if !w.wet || w.age < 0.0 || w.age >= WAVE_LIFE { return (0.0, 0.0, 0.0) }
+    let dx = u - w.x
+    let dy = v - w.y
+    let away = std.f64.max(std.f64.hypot(dx, dy), 0.001)
+    let front = 0.05 + 0.80 * w.age
+    let reached = 1.0 - std.f64.smoothstep(front, front + 0.08, away)
+    let calm = 1.0 - w.age / WAVE_LIFE
+    let strength = reached * calm * calm * std.f64.exp(-1.5 * away)
+    let phase = away * 30.0 - w.age * 12.0
+    let push = 0.060 * strength * std.f64.sin(phase)
+    (push * dx / away, push * dy / away, strength * std.f64.max(std.f64.cos(phase), 0.0))
+}
+
+/// All the water on the eye: rings from touches plus a slow shimmer while it stays wet.
+pub fn refract(u: f64, v: f64, mood: Mood, t: f64) -> (f64, f64, f64) {
+    let a = ripple(u, v, mood.wave_a)
+    let b = ripple(u, v, mood.wave_b)
+    let c = ripple(u, v, mood.wave_c)
+    let sway = 0.016 * mood.water * std.f64.sin(v * 24.0 + t * 4.2)
+    let bob = 0.010 * mood.water * std.f64.sin(u * 19.0 - t * 3.4)
+    (a.0 + b.0 + c.0 + sway, a.1 + b.1 + c.1 + bob, std.f64.min(a.2 + b.2 + c.2, 1.0))
+}
+
+/// Whether a spot is on the open eye, between the lids.
+pub fn on_eye(u: f64, v: f64, mood: Mood) -> bool {
+    let tilted = v + 0.06 * u
+    std.f64.abs(u) < 1.0 && tilted > upper(u, mood) && tilted < lower(u, mood.smile)
+}
+
+/// How brightly the beam falls on a point, from 0 to 1.
+pub fn beam_at(u: f64, v: f64, mood: Mood) -> f64 {
+    let from_x = mood.x * 0.33
+    let from_y = IRIS_Y + mood.y * 0.12
+    let to_x = mood.light_x - from_x
+    let to_y = mood.light_y - from_y
+    let reach = std.f64.hypot(to_x, to_y)
+    let power = mood.beam * mood.open * std.f64.smoothstep(0.30, 0.65, reach)
+    if power < 0.01 { return 0.0 }
+    let dx = u - from_x
+    let dy = v - from_y
+    let along = (dx * to_x + dy * to_y) / reach
+    let pool = std.f64.hypot(u - mood.light_x, v - mood.light_y) / 0.20
+    let landing = 0.55 * std.f64.exp(-pool * pool)
+    if along <= 0.28 { return power * landing }
+    let across = std.f64.abs(dx * to_y - dy * to_x) / reach
+    let wide = 0.07 + 0.30 * along
+    let cone = 1.0 - std.f64.smoothstep(wide * 0.45, wide, across)
+    let core = 1.0 - std.f64.smoothstep(0.0, wide * 0.6, across)
+    let start = std.f64.smoothstep(0.28, 0.46, along)
+    let ray = start * (0.62 * cone + 0.38 * core) * std.f64.exp(-0.42 * along)
+    std.f64.clamp(power * (ray + landing), 0.0, 1.0)
+}
+
+priv fn ink_of(c: Cell) -> Rgb { Rgb { r: c.ir.to_f64(), g: c.ig.to_f64(), b: c.ib.to_f64() } }
+
+priv fn paper_of(c: Cell) -> Rgb { Rgb { r: c.pr.to_f64(), g: c.pg.to_f64(), b: c.pb.to_f64() } }
+
+/// A cell with beam light falling on it.
+priv fn lit(c: Cell, amount: f64) -> Cell {
+    if amount < 0.02 { return c }
+    cell(c.ch, mix(ink_of(c), WHITE, amount), mix(paper_of(c), LIGHT, amount * 0.72))
+}
+
+/// Open sky in the beam, where drifting dust catches the light.
+priv fn lit_sky(c: Cell, amount: f64, row: u64, col: u64, t: f64) -> Cell {
+    if amount < 0.02 { return c }
+    let drift = std.f64.floor(t * 1.4 + noise(row, col, 31) * 9.0).to_u64()
+    let dust = noise(row, col, 40 + drift)
+    let ch: u8 = if c.ch != ' ' { c.ch } else if dust > 1.0 - 0.10 * amount { '+' } else if dust > 1.0 - 0.34 * amount { '.' } else { ' ' }
+    lit(cell(ch, if c.ch == ' ' { LIGHT } else { ink_of(c) }, paper_of(c)), amount)
+}
+
+priv fn upper_open(u: f64) -> f64 { -0.50 * (1.0 - u * u) }
+
+priv fn lower(u: f64, smile: f64) -> f64 { (0.31 - 0.10 * smile) * (1.0 - u * u) }
+
+/// The upper lid's height: it travels down to meet the lower lid in a blink.
+priv fn upper(u: f64, mood: Mood) -> f64 {
+    std.f64.lerp(lower(u, mood.smile), upper_open(u), mood.open)
+}
+
+/// Dawn light behind the eye, with gold motes drifting upward.
+priv fn sky_cell(row: u64, col: u64, height: f64, far: f64, t: f64) -> Cell {
+    let base = mix(NIGHT, DAWN, height * height * 0.75)
+    let paper = mix(base, Rgb { r: 128.0, g: 74.0, b: 66.0 }, 0.55 * std.f64.exp(-2.6 * far))
+    let blank = cell(' ', paper, paper)
+    if noise(col, 11, 0) < 0.80 { return blank }
+    let rise = t * (1.2 + 2.2 * noise(col, 12, 0)) + noise(col, 13, 0) * 60.0 + row.to_f64()
+    if std.f64.floor(std.f64.rem_euclid(rise, 26.0)) != 0.0 { return blank }
+    let twinkle = 0.5 + 0.5 * std.f64.sin(t * 2.0 + col.to_f64())
+    let ch: u8 = if twinkle > 0.8 { '*' } else if twinkle > 0.4 { '+' } else { '.' }
+    cell(ch, mix(paper, GOLD, 0.35 + 0.6 * twinkle), paper)
+}
+
+/// The iris at `r` (0 centre, 1 rim): gold around the pupil, opening into sky.
+priv fn iris_cell(r: f64, angle: f64, row: u64, col: u64, mood: Mood, t: f64) -> Cell {
+    let pupil = 0.39 + 0.025 * std.f64.sin(t * 1.1) + 0.05 * mood.smile
+    if r < pupil {
+        let paper = mix(PUPIL, VIOLET, std.f64.smoothstep(pupil * 0.45, pupil, r) * 0.45)
+        return cell(' ', paper, paper)
+    }
+    let turn = std.f64.rem_euclid(angle, std.f64.TAU) / std.f64.TAU
+    let depth = (r - pupil) / (1.0 - pupil)
+    let threads = 0.6 * fibre(turn + 0.02 * std.f64.sin(depth * 5.0), 72, 21) + 0.4 * fibre(turn, 23, 22)
+    let reach = depth + (threads - 0.5) * 0.30
+    let hue = if reach < 0.42 {
+        mix(VIOLET, TEAL, std.f64.smoothstep(0.02, 0.24, reach))
+    } else if reach < 0.72 {
+        mix(TEAL, BRONZE, std.f64.smoothstep(0.42, 0.58, reach))
+    } else {
+        mix(BRONZE, EMERALD, std.f64.smoothstep(0.72, 0.88, reach))
+    }
+    let ripple = std.f64.max(std.f64.sin(depth * 5.0 - t * 1.6), 0.0)
+    let light = std.f64.clamp(0.50 + 0.55 * threads + 0.18 * ripple * ripple, 0.0, 1.15)
+    let glow = mix(shade(hue, light), GOLD, 0.16 * ripple * (1.0 - depth))
+    if depth > 0.74 && depth < 0.88 {
+        let bit = noise(row, col, std.f64.floor(t * 0.8 + noise(col, row, 1) * 8.0).to_u64())
+        return cell(if bit > 0.5 { '1' } else { '0' }, mix(glow, WHITE, 0.35), shade(glow, 0.72))
+    }
+    let index = std.num.min(std.f64.floor(light * 8.0).to_u64(), 8)
+    cell(RAMP.byte(index), mix(glow, WHITE, 0.12), shade(glow, 0.68))
+}
+
+/// Inside the open eye: catchlights over iris over pearl.
+priv fn eye_cell(u: f64, v: f64, below_lid: f64, above_lid: f64, row: u64, col: u64, mood: Mood, t: f64) -> Cell {
+    let dx = u - mood.x * 0.33
+    let dy = v - IRIS_Y - mood.y * 0.12
+    let shadow = 0.70 + 0.30 * std.f64.smoothstep(0.0, 0.13, below_lid)
+    let main_light = std.f64.hypot((dx + 0.115) / 0.095, (dy + 0.125) / 0.085)
+    let soft_light = std.f64.hypot((dx - 0.125) / 0.045, (dy - 0.115) / 0.040)
+    if main_light < 1.0 || soft_light < 1.0 {
+        let paper = if main_light < 1.0 { WHITE } else { mix(TEAL, WHITE, 0.78) }
+        return cell(' ', paper, paper)
+    }
+    let r = std.f64.hypot(dx, dy) / IRIS
+    if r <= 1.0 {
+        let c = iris_cell(r, std.f64.atan2(dy, dx), row, col, mood, t)
+        if shadow > 0.99 { return c }
+        return Cell {
+            ch: c.ch,
+            ir: channel(c.ir.to_f64() * shadow), ig: channel(c.ig.to_f64() * shadow), ib: channel(c.ib.to_f64() * shadow),
+            pr: channel(c.pr.to_f64() * shadow), pg: channel(c.pg.to_f64() * shadow), pb: channel(c.pb.to_f64() * shadow),
+        }
+    }
+    let corner = std.f64.smoothstep(0.55, 1.0, std.f64.abs(u))
+    let rim = 1.0 - std.f64.smoothstep(0.0, 0.05, above_lid)
+    let halo = 1.0 - std.f64.smoothstep(1.0, 1.10, r)
+    let tone = mix(mix(PEARL, BLUSH, 0.65 * corner + 0.30 * rim), TEAL, 0.30 * halo)
+    let paper = shade(tone, shadow * 0.93)
+    let ch: u8 = if noise(row, col, 5) > 0.90 { '.' } else { ' ' }
+    cell(ch, shade(paper, 0.86), paper)
+}
+
+/// A line character for a curve: slanted when steep, else set high, middle or low in its cell.
+/// `drop` is how far below the cell's middle the curve passes, in rows.
+priv fn stroke(slope: f64, drop: f64) -> u8 {
+    if slope > 0.42 { return '\\' }
+    if slope < -0.42 { return '/' }
+    if drop > 0.18 { '_' } else if drop < -0.18 { '"' } else { '-' }
+}
+
+/// Draws the lashes as curved strokes that lift outward and dip in a blink.
+priv fn lashes(mut grid: Vec<Cell>, cols: u64, rows: u64, mid_x: f64, mid_y: f64, scale: f64, mood: Mood) {
+    for i in 0..LASHES {
+        let u = -0.84 + 1.74 * i.to_f64() / (LASHES - 1).to_f64()
+        let root = upper(u, mood) - 0.06 * u
+        let length = 0.15 + 0.07 * std.f64.smoothstep(-0.6, 0.9, u)
+        let lift = std.f64.lerp(-0.55, 1.0, mood.open)
+        let steps = std.f64.ceil(length * scale * 2.5).to_u64() + 1
+        for s in 0..steps {
+            let k = s.to_f64() / steps.to_f64()
+            let x = u + length * (u * 0.85 * k + 0.10 * k * k)
+            let y = root - 0.015 - length * lift * k * (0.75 + 0.25 * k)
+            let col = std.f64.round(mid_x + x * scale * 2.0)
+            let row = std.f64.round(mid_y + y * scale)
+            if col >= 0.0 && row >= 0.0 && col < cols.to_f64() && row < rows.to_f64() {
+                let lean = u * 0.85 * lift
+                let ch: u8 = if std.f64.abs(lean) < 0.16 { '|' } else if lean > 0.0 { '/' } else { '\\' }
+                let at = row.to_u64() * cols + col.to_u64()
+                let paper = paper_of(grid[at])
+                grid[at] = cell(ch, mix(LASH, paper, 0.55 * k), paper)
+            }
+        }
+    }
+}
+
+/// Whether a spot is clear of the big eye and its lashes.
+priv fn clear_of_eye(u: f64, v: f64) -> bool { std.f64.hypot(u / 1.16, (v + 0.14) / 0.68) > 1.0 }
+
+/// Places for the small eyes: up to 100, spread evenly over the free sky.
+pub fn perches(cols: u64, rows: u64) -> Vec<(u64, u64)> {
+    let free: Vec<(u64, u64)> = []
+    let scale = eye_scale(cols, rows)
+    let mid_x = (cols - 1).to_f64() / 2.0
+    let mid_y = eye_middle(rows, scale)
+    for line in 0..rows / 2 {
+        let row = line * 2
+        if row + 2 >= rows { break }
+        for slot in 0..cols / 8 {
+            let col = slot * 8 + (line % 2) * 3 + std.f64.floor(noise(line, slot, 51) * 2.0).to_u64()
+            if col + 5 > cols { continue }
+            let v = (row.to_f64() - mid_y) / scale
+            let left = (col.to_f64() - mid_x) / 2.0 / scale
+            let right = (col.to_f64() + 4.0 - mid_x) / 2.0 / scale
+            if clear_of_eye(left, v) && clear_of_eye(right, v) { free.push((row, col)) }
+        }
+    }
+    if free.len() <= EYES { return free }
+    let chosen: Vec<(u64, u64)> = Vec.with_capacity(EYES)
+    for i in 0..EYES { chosen.push(free[i * free.len() / EYES]) }
+    chosen
+}
+
+/// Draws the small eyes: asleep, stirring, or awake and watching the light.
+priv fn watchers(mut grid: Vec<Cell>, spots: Vec<(u64, u64)>, cols: u64, rows: u64, mood: Mood, t: f64) {
+    let scale = eye_scale(cols, rows)
+    let mid_x = (cols - 1).to_f64() / 2.0
+    for i in 0..spots.len() {
+        // 137 is prime and above every possible count, so this visits each rank once.
+        let rank = (i * 137 % spots.len()).to_f64()
+        let open = std.f64.smoothstep(rank, rank + 4.0, mood.awake)
+        let nap = std.f64.rem_euclid(t + noise(i, 61, 0) * 7.0, 4.0 + 3.0 * noise(i, 62, 0)) < 0.16
+        let spot = spots[i]
+        let side = mood.light_x - ((spot.1.to_f64() + 2.0 - mid_x) / 2.0 / scale)
+        let spot_v = (spot.0.to_f64() - eye_middle(rows, scale)) / scale
+        let startled = waves_at(mood.light_x - side, spot_v, mood) > 0.30
+        let face: str = if startled {
+            "(\\O/)"
+        } else if open < 0.25 || nap {
+            " --- "
+        } else if open < 0.75 {
+            "(-o-)"
+        } else if side < -0.35 {
+            "(@  )"
+        } else if side > 0.35 {
+            "(  @)"
+        } else {
+            "( @ )"
+        }
+        for k in 0..5 {
+            let at = spot.0 * cols + spot.1 + k
+            let base = paper_of(grid[at])
+            let ch = face.byte(k)
+            let hue = if ch == '@' || ch == 'o' || startled { LIGHT } else { mix(BRONZE, TEAL, noise(i, 63, 0)) }
+            let paper = if k > 0 && k < 4 { mix(base, TEAL, 0.42 * open) } else { base }
+            grid[at] = cell(ch, mix(base, hue, if startled { 1.0 } else { 0.30 + 0.70 * open }), paper)
+        }
+    }
+}
+
+/// A quiet count along the bottom row.
+priv fn caption(mut grid: Vec<Cell>, cols: u64, rows: u64, total: u64, mood: Mood) {
+    let awake = std.num.min(std.f64.floor(mood.awake).to_u64(), total)
+    let text = "${awake} of ${total} eyes awake"
+    if rows < 3 || total == 0 || text.len() > cols { return }
+    let from = (rows - 1) * cols + (cols - text.len()) / 2
+    for i in 0..text.len() {
+        let paper = paper_of(grid[from + i])
+        grid[from + i] = cell(text.byte(i), mix(paper, LIGHT, 0.75), paper)
+    }
+}
+
+/// What one point of the picture looks like.
+priv fn scene(u: f64, v: f64, row: u64, col: u64, rows: u64, scale: f64, mood: Mood, t: f64) -> Cell {
+    let tilted = v + 0.06 * u
+    let beam = std.f64.max(beam_at(u, v, mood), waves_at(u, v, mood))
+    if std.f64.abs(u) <= 1.0 {
+        let half = 0.55 / scale
+        let top = upper(u, mood)
+        let bottom = lower(u, mood.smile)
+        let crease = upper_open(u) * 1.17 - 0.035
+        if std.f64.abs(tilted - top) <= half {
+            let slope = -2.0 * u * (top - bottom) - 0.06
+            let ch = stroke(if mood.open < 0.3 { -2.0 * u * bottom - 0.06 } else { slope }, (top - tilted) * scale)
+            return lit(cell(ch, LASH, shade(LID, 0.50)), beam * 0.6)
+        }
+        if std.f64.abs(tilted - bottom) <= half {
+            let ch = stroke(-2.0 * u * lower(0.0, mood.smile) - 0.06, (bottom - tilted) * scale)
+            return lit(cell(ch, mix(BLUSH, WATER, 0.5 * mood.water), shade(LID, 0.62)), beam * 0.6)
+        }
+        if tilted > top && tilted < bottom {
+            let bend = refract(u, v, mood, t)
+            let seen = eye_cell(u + bend.0, v + bend.1, tilted - top, bottom - tilted, row, col, mood, t)
+            let brim = mood.water * (1.0 - std.f64.smoothstep(0.02, 0.085, bottom - tilted))
+            let glint = std.f64.max(bend.2 * 0.55, brim * 0.60)
+            let wet = if glint < 0.02 {
+                seen
+            } else {
+                cell(seen.ch, mix(ink_of(seen), WHITE, glint), mix(paper_of(seen), WATER, glint))
+            }
+            return lit(wet, beam * 0.7)
+        }
+        if tilted <= top && tilted > crease {
+            let fold = std.f64.smoothstep(crease, crease + 0.10, tilted)
+            let paper = shade(LID, 0.42 + 0.26 * fold)
+            return lit(cell(' ', paper, paper), beam * 0.6)
+        }
+    }
+    let far = std.f64.max(std.f64.hypot(u, v * 1.7) - 0.75, 0.0)
+    lit_sky(sky_cell(row, col, row.to_f64() / rows.to_f64(), far, t), beam, row, col, t)
+}
+
+priv fn gap(a: u8, b: u8) -> u64 { if a > b { (a - b).to_u64() } else { (b - a).to_u64() } }
+
+priv fn contrast(a: Cell, b: Cell) -> u64 { gap(a.pr, b.pr) + gap(a.pg, b.pg) + gap(a.pb, b.pb) }
+
+/// Smooths edges: where neighbours differ sharply, averages four more samples from inside the cell.
+priv fn soften(mut grid: Vec<Cell>, cols: u64, rows: u64, scale: f64, mood: Mood, t: f64) {
+    let mid_x = (cols - 1).to_f64() / 2.0
+    let mid_y = eye_middle(rows, scale)
+    let edges: Vec<u64> = []
+    for row in 1..std.num.max(rows, 2) - 1 {
+        for col in 1..std.num.max(cols, 2) - 1 {
+            let at = row * cols + col
+            let c = grid[at]
+            if contrast(c, grid[at - 1]) > EDGE || contrast(c, grid[at + 1]) > EDGE
+                || contrast(c, grid[at - cols]) > EDGE || contrast(c, grid[at + cols]) > EDGE
+            {
+                edges.push(at)
+            }
+        }
+    }
+    let offsets: [(f64, f64); 4] = [(-0.25, -0.38), (0.25, -0.12), (-0.25, 0.12), (0.25, 0.38)]
+    for at in edges {
+        let row = at / cols
+        let col = at % cols
+        let sum = Rgb { r: 0.0, g: 0.0, b: 0.0 }
+        for o in offsets {
+            let u = (col.to_f64() + o.0 - mid_x) / 2.0 / scale
+            let v = (row.to_f64() + o.1 - mid_y) / scale
+            let p = paper_of(scene(u, v, row, col, rows, scale, mood, t))
+            sum = Rgb { r: sum.r + p.r, g: sum.g + p.g, b: sum.b + p.b }
+        }
+        let c = grid[at]
+        grid[at] = cell(c.ch, ink_of(c), shade(sum, 0.25))
+    }
+}
+
+/// A tear that swells on the lower lid, then rolls away.
+priv fn tear(mut grid: Vec<Cell>, cols: u64, rows: u64, scale: f64, mood: Mood) {
+    if mood.tear < 0.0 || mood.tear >= TEAR_LIFE { return }
+    let swell = std.f64.smoothstep(0.0, 0.9, mood.tear)
+    let fall = std.f64.max(mood.tear - 0.9, 0.0)
+    let start = lower(mood.tear_x, mood.smile) - 0.06 * mood.tear_x
+    let y = start + 0.03 * swell + 0.16 * fall * fall
+    let size = 0.030 + 0.035 * swell
+    let mid_x = (cols - 1).to_f64() / 2.0
+    let mid_y = eye_middle(rows, scale)
+    let top = std.f64.floor(mid_y + (start - 0.05) * scale)
+    let left = std.f64.floor(mid_x + (mood.tear_x - 0.1) * scale * 2.0)
+    for row in std.f64.max(top, 0.0).to_u64()..rows {
+        let v = (row.to_f64() - mid_y) / scale
+        if v > y + size * 1.6 { break }
+        for col in std.f64.max(left, 0.0).to_u64()..std.num.min(cols, (std.f64.max(left, 0.0) + scale * 0.4 + 2.0).to_u64()) {
+            let u = (col.to_f64() - mid_x) / 2.0 / scale - mood.tear_x
+            let below = (v - y) / size
+            // Narrow above, round below.
+            let girth = if below < 0.0 { std.f64.max(1.0 + below * 0.55, 0.0) } else { std.f64.sqrt(std.f64.max(1.0 - below * below, 0.0)) }
+            let inside = 1.0 - std.f64.smoothstep(0.75, 1.25, std.f64.abs(u) / (size * std.f64.max(girth, 0.05)))
+            let trail = if v < y && v > start { 0.20 * (1.0 - std.f64.smoothstep(0.010, 0.024, std.f64.abs(u))) } else { 0.0 }
+            let amount = std.f64.max(if girth > 0.0 { inside * 0.92 } else { 0.0 }, trail)
+            if amount < 0.04 { continue }
+            let c = grid[row * cols + col]
+            let shine = below > -0.5 && below < 0.2 && u < 0.0 && amount > 0.6
+            let paper = mix(paper_of(c), if shine { WHITE } else { WATER }, amount)
+            grid[row * cols + col] = cell(if amount > 0.5 { ' ' } else { c.ch }, ink_of(c), paper)
+        }
+    }
+}
+
+/// One frame at `t` seconds, row by row.
+pub fn render(t: f64, mood: Mood, cols: u64, rows: u64) -> Vec<Cell> requires t >= 0.0 && cols > 0 && rows > 0 {
+    let grid: Vec<Cell> = Vec.with_capacity(cols * rows)
+    let scale = eye_scale(cols, rows)
+    let mid_x: f64 = (cols - 1).to_f64() / 2.0
+    let mid_y = eye_middle(rows, scale)
+    for row in 0..rows {
+        let v = (row.to_f64() - mid_y) / scale
+        for col in 0..cols {
+            let u = (col.to_f64() - mid_x) / 2.0 / scale
+            grid.push(scene(u, v, row, col, rows, scale, mood, t))
+        }
+    }
+    soften(mut grid, cols, rows, scale, mood, t)
+    tear(mut grid, cols, rows, scale, mood)
+    let spots = perches(cols, rows)
+    watchers(mut grid, spots, cols, rows, mood, t)
+    lashes(mut grid, cols, rows, mid_x, mid_y, scale, mood)
+    caption(mut grid, cols, rows, spots.len(), mood)
+    grid
+}
+
+/// Half the eye's width, measured in rows.
+priv fn eye_scale(cols: u64, rows: u64) -> f64 {
+    std.f64.max(std.f64.min(cols.to_f64() * 0.215, rows.to_f64() * 0.70), 4.0)
+}
+
+priv fn eye_middle(rows: u64, scale: f64) -> f64 { (rows - 1).to_f64() / 2.0 + scale * 0.14 }
+
+/// Black, white and grey: brightness only, with the night sky taken down to black.
+pub fn grey(c: Cell) -> Cell {
+    let ink = brightness(ink_of(c), 0.0)
+    let paper = brightness(paper_of(c), 44.0)
+    Cell { ch: c.ch, ir: ink, ig: ink, ib: ink, pr: paper, pg: paper, pb: paper }
+}
+
+priv fn brightness(c: Rgb, floor: f64) -> u8 {
+    channel((0.299 * c.r + 0.587 * c.g + 0.114 * c.b - floor) * 255.0 / (255.0 - floor))
+}
+
+/// Appends a frame, sending a colour only when it changes.
+pub fn paint(mut out: std.bytes.Bytes, grid: Vec<Cell>, cols: u64, newline: str, mono: bool) {
+    let last: Option<Cell> = .None
+    for i in 0..grid.len() {
+        if i > 0 && i % cols == 0 { out.push_str(newline) }
+        let c = if mono { grey(grid[i]) } else { grid[i] }
+        let ink = c.ch != ' '
+        let paper = true
+        if last is .Some(p) {
+            ink = ink && (p.ir != c.ir || p.ig != c.ig || p.ib != c.ib)
+            paper = p.pr != c.pr || p.pg != c.pg || p.pb != c.pb
+        }
+        if ink { colour(mut out, "\x1b[38;2;", c.ir, c.ig, c.ib) }
+        if paper { colour(mut out, "\x1b[48;2;", c.pr, c.pg, c.pb) }
+        out.push_byte(c.ch)
+        last = if c.ch == ' ' && last is .Some(p) {
+            .Some(Cell { ir: p.ir, ig: p.ig, ib: p.ib, ..c })
+        } else if c.ch == ' ' {
+            .Some(Cell { ir: 1, ..c })
+        } else {
+            .Some(c)
+        }
+    }
+    out.push_str("\x1b[0m")
+}
+
+priv fn colour(mut out: std.bytes.Bytes, lead: str, r: u8, g: u8, b: u8) {
+    out.push_str(lead)
+    out.push_u64(r.to_u64())
+    out.push_byte(';')
+    out.push_u64(g.to_u64())
+    out.push_byte(';')
+    out.push_u64(b.to_u64())
+    out.push_byte('m')
+}
+
+/// Plays until q or Ctrl+C. The mouse leads the gaze and beam, and a click earns a smile
+/// and a ring of light. Touching the eye itself makes it water.
+/// A step finishes every few seconds; space finishes one now and r starts again.
+priv fn animate(mono: bool, fps: u64) -> u8 needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let frame_ns: u64 = 1_000_000_000 / fps
+    let host = terminal.Host.open_options(terminal.HostOptions { mouse: true, kitty: false, probes: false })
+    let start = host.now()
+    let out = std.bytes.Bytes.with_capacity(262144)
+    let input: Vec<u8> = Vec.filled(512, 0)
+    let pending = std.bytes.Bytes.with_capacity(1024)
+    let stream = terminal.input_stream()
+    let cols: u64 = 0
+    let rows: u64 = 0
+    let look_x = Spring {}
+    let look_y = Spring {}
+    let moved_at: f64 = -100.0
+    let light_x = Spring {}
+    let light_y = Spring { at: -1.0 }
+    let aim_x: f64 = 0.0
+    let aim_y: f64 = 0.0
+    let steps: u64 = 0
+    let next_step: f64 = STEP_EVERY
+    let awake: f64 = 0.0
+    let joy: f64 = 0.0
+    let touched: f64 = 100.0
+    let tear_age: f64 = 100.0
+    let tear_x: f64 = 0.0
+    let mood = Mood {}
+    let wave_a = Wave {}
+    let wave_b = Wave {}
+    let wave_c = Wave {}
+    let before: f64 = 0.0
+    let running = host.status() == 0
+    while running {
+        let tick = host.now()
+        let t = (tick - start).to_f64() / 1e9
+        let dt = std.f64.min(t - before, 0.05)
+        let real_dt = std.f64.min(t - before, 0.5)
+        before = t
+        let size = host.size()
+        out.clear()
+        out.push_str("\x1b[?2026h")
+        if size.ws_col.to_u64() != cols || size.ws_row.to_u64() != rows {
+            cols = size.ws_col.to_u64()
+            rows = size.ws_row.to_u64()
+            out.push_str("\x1b[2J")
+        }
+        out.push_str("\x1b[H")
+        let watching = t - moved_at < IDLE_AFTER
+        let lamp = sweep(t)
+        let aim = if watching { (aim_x, aim_y) } else { lamp }
+        let gaze = gaze_at(aim.0, aim.1)
+        light_x = light_x.toward(aim.0, dt)
+        light_y = light_y.toward(aim.1, dt)
+        look_x = look_x.toward(gaze.0, dt)
+        look_y = look_y.toward(gaze.1, dt)
+        if steps < STEPS && t >= next_step {
+            steps += 1
+            next_step = t + STEP_EVERY
+        }
+        awake = std.f64.min(awake + dt * 14.0, steps.to_f64() * (EYES + 4).to_f64() / STEPS.to_f64())
+        joy = std.f64.max(joy - dt * 0.45, 0.0)
+        wave_a.age += real_dt
+        wave_b.age += real_dt
+        wave_c.age += real_dt
+        touched += real_dt
+        tear_age += real_dt
+        let flinch = if touched < 0.40 { std.f64.sin(std.f64.PI * touched / 0.40) } else { 0.0 }
+        mood = Mood {
+            x: look_x.at + 0.012 * std.f64.sin(t * 7.3) * std.f64.sin(t * 2.9),
+            y: look_y.at + 0.010 * std.f64.sin(t * 6.1),
+            open: blink(t) * (1.0 - 0.55 * flinch),
+            smile: std.f64.max(resting_smile(t), std.f64.smoothstep(0.0, 0.5, joy)),
+            light_x: light_x.at,
+            light_y: light_y.at,
+            beam: 0.85 + 0.15 * std.f64.smoothstep(0.0, 0.5, joy),
+            awake,
+            wave_a,
+            wave_b,
+            wave_c,
+            water: std.f64.smoothstep(0.0, 0.25, touched) * (1.0 - std.f64.smoothstep(3.0, 6.0, touched)),
+            tear: tear_age,
+            tear_x,
+        }
+        paint(mut out, render(t, mood, cols, rows), cols, "\r\n", mono)
+        out.push_str("\x1b[?2026l")
+        if !host.write(out.view_of()) { break }
+        while running {
+            let count = host.read(tick + frame_ns, mut input.items.slice_mut(0, 512))
+            if count < 0 { running = false }
+            if count <= 0 { break }
+            if host.last_read_was_report() { continue }
+            for i in 0..count.to_u64() {
+                if input[i] == 3 || input[i] == 'q' { running = false }
+                if input[i] == ' ' && steps < STEPS {
+                    steps += 1
+                    next_step = t + STEP_EVERY
+                }
+                if input[i] == 'r' {
+                    steps = 0
+                    awake = 0.0
+                    next_step = t + STEP_EVERY
+                }
+                pending.push_byte(input[i])
+            }
+            loop {
+                match terminal.decode(mut stream, pending.view_of(), host.now()) {
+                    .None => break,
+                    .Mouse { kind, col, row, .. } => {
+                        let scale = eye_scale(cols, rows)
+                        let mid_x = (cols - 1).to_f64() / 2.0
+                        aim_x = (col.to_f64() - mid_x) / 2.0 / scale
+                        aim_y = (row.to_f64() - eye_middle(rows, scale)) / scale
+                        moved_at = t
+                        if kind == terminal.MOUSE_PRESS {
+                            let wet = on_eye(aim_x, aim_y, mood)
+                            wave_c = wave_b
+                            wave_b = wave_a
+                            wave_a = Wave { x: aim_x, y: aim_y, age: 0.0, wet }
+                            if wet {
+                                touched = 0.0
+                                if tear_age >= TEAR_LIFE {
+                                    tear_age = -0.5
+                                    tear_x = std.f64.clamp(aim_x * 0.7, -0.55, 0.55)
+                                }
+                            } else {
+                                joy = 1.0
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            terminal.compact_input(mut stream, mut pending)
+        }
+    }
+    if host.close() == 0 { 0 } else { 1 }
+}
+
+priv fn usage() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage: eyeball [--mono] [--fps 5-60] [--still SECONDS [COLS ROWS]]")
+    2
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    let args: Vec<str> = []
+    let mono = false
+    let fps: u64 = DEFAULT_FPS
+    let want_fps = false
+    for arg in std.os.args() {
+        if want_fps {
+            fps = std.num.parse_u64(arg) ?? 0
+            want_fps = false
+        } else if arg == "--mono" {
+            mono = true
+        } else if arg == "--fps" {
+            want_fps = true
+        } else {
+            args.push(arg.clone())
+        }
+    }
+    if want_fps || fps < 5 || fps > 60 { return usage() }
+    if args.len() == 0 {
+        return provide { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } { animate(mono, fps) }
+    }
+    if args[0] != "--still" || (args.len() != 2 && args.len() != 4) { return usage() }
+    let t = std.num.parse_f64(args[1]) ?? -1.0
+    let cols: u64 = if args.len() == 4 { std.num.parse_u64(args[2]) ?? 0 } else { 100 }
+    let rows: u64 = if args.len() == 4 { std.num.parse_u64(args[3]) ?? 0 } else { 32 }
+    if !(t >= 0.0 && t <= 1e6) || cols == 0 || rows == 0 || cols > 1000 || rows > 1000 { return usage() }
+    let lamp = sweep(t)
+    let gaze = gaze_at(lamp.0, lamp.1)
+    let mood = Mood {
+        x: gaze.0, y: gaze.1, open: blink(t), smile: resting_smile(t),
+        light_x: lamp.0, light_y: lamp.1, beam: 0.85,
+        awake: std.f64.min(std.f64.floor(t / STEP_EVERY) * 20.8, 104.0),
+    }
+    let out = std.bytes.Bytes.new()
+    paint(mut out, render(t, mood, cols, rows), cols, "\n", mono)
+    out.push_byte('\n')
+    try { std.sys.Stdio.write_out(out.view_of())?; 0 } catch { std.sys.IoError { .. } => 1 }
+}

@@ -1,0 +1,24 @@
+# Init splash
+
+The eye that `argus-reviewer init` plays, written in
+[Blood](https://github.com/anomalyco/blood). It is for the splash only. The
+product mark is the Ocellus in `assets/brand/` (see `DESIGN.md` 6.5).
+
+`src/ui/splash-wasm.generated.ts` holds this code compiled to WebAssembly. The
+module has no imports, so it can only compute frames. `src/ui/splash.ts` owns
+input, timing and terminal state.
+
+After an edit, rebuild with Blood 0.0.22 and a linker that provides `wasm-ld`:
+
+```sh
+cd assets/splash
+blood check && blood test
+blood build eyeball.frame --target wasm32-unknown-unknown --emit cdylib -o /tmp/eyeball.wasm
+cd ../..
+node scripts/build-splash.mjs /tmp/eyeball.wasm
+npm run build
+```
+
+To play it natively, run `blood run` in this directory.
+
+`NOTICE` covers the Blood runtime code that is compiled into the module.
