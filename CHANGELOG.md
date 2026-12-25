@@ -5,6 +5,8 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-25
+
 ### Added
 - **Guided setup** — in a terminal, `init` and `init --pr` check your OpenRouter
   key and models, can create a key with a $5 limit and a 30-day expiry, ask
@@ -25,6 +27,15 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
   stays smooth over SSH. The whole picture, its motion and
   its 256-color form are written in Blood and embedded as an import-free
   WebAssembly module.
+- **Language review packs** — each review prompt gets extra rules for the
+  languages in the diff. On by default; `review.langPacks: false` or
+  `ARGUS_REVIEW_LANG_PACKS=0` turns them off (#204).
+- **Daily and monthly spend caps** — `budgetCaps` limits spend across all
+  repositories that share a host, using a shared spend journal (#201).
+- **Repository lookups during review** — opt-in `review.repoTools` lets the
+  review model read files and search the index (#203).
+- **GitHub Enterprise Server** — API calls, links and git access use the host
+  the runner reports, or `ARGUS_GITHUB_*` outside a runner (#202).
 - **Plan/spec-doc severity cap** — findings anchored in a plan, spec, RFC,
   ADR, brainstorm or design document (markdown under `plans/`, `specs/`,
   `rfcs/`, `adrs/`, `brainstorms/`, `proposals/`, or named `*-plan.md`,
@@ -78,6 +89,8 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 - **New installs** — `init` pins an action commit that can install its own CLI.
   Workflows written by npm 0.5.0 and earlier fail at "Prepare pinned Argus
   runtime"; `docs/onboarding.md` has the one-line repair.
+- Container jobs whose user does not own the checkout can read its commit, so
+  the review is tied to the right head (#211).
 - Review prompt suppresses meta-diff cross-reference hallucinations (#184).
 - Action bootstraps the pinned ref with `npm ci --omit=dev`; `prepare`/`tsc`
   had broken installs (#179).
@@ -86,9 +99,14 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 - Clean-PR silence metric and large-diff clean corpus rows (#180).
 
 ### Changed
+- **`verify` exit code** — a review that did not run now counts as failed, even
+  when the flow or app lane passes. This includes a pull request where every
+  changed file matches `review.exclude`, such as a lockfile-only change (#236).
+- **Playwright** — 1.63.0 to 1.66.1. If you use the flow or app lane, run
+  `npx playwright install chromium` after upgrading (#231).
 - **License** — changed from MIT to AGPL-3.0-only. Releases up to and including
   v0.5.0 remain available under MIT.
-- **README** — starts with a two-command install. Reference detail moved to
+- **README** — starts with a one-command install. Reference detail moved to
   `docs/quickstart.md`.
 - **Report and dashboard header** — show the still 24 px mark.
 

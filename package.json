@@ -1,6 +1,6 @@
 {
   "name": "argus-reviewer-e2e",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "AI code review for GitHub pull requests, with the exact cost on every review. Optional browser tests. Runs in your own GitHub Actions with your own OpenRouter key.",
   "type": "module",
   "license": "AGPL-3.0-only",
