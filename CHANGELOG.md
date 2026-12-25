@@ -5,7 +5,11 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 
 ## [Unreleased]
 
-## [0.5.1] — 2026-12-25
+## [0.6.0] — 2026-12-25
+
+First npm release under AGPL-3.0. It replaces 0.5.0, whose `init` writes a
+workflow that cannot start. Read "Changed" before you upgrade. Version 0.5.1 was
+prepared but never published.
 
 ### Added
 - **Guided setup** — in a terminal, `init` and `init --pr` check your OpenRouter
@@ -27,6 +31,10 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
   stays smooth over SSH. The whole picture, its motion and
   its 256-color form are written in Blood and embedded as an import-free
   WebAssembly module.
+- **Review policy in the repository** — a `REVIEW.md` in the root sets review
+  profiles, per-path rules and a rubric. Argus reads it only from the base
+  commit, so a pull request cannot loosen its own rules. The report records a
+  hash of the policy, and `argus-reviewer protocol show` prints it (#238).
 - **Language review packs** — each review prompt gets extra rules for the
   languages in the diff. On by default; `review.langPacks: false` or
   `ARGUS_REVIEW_LANG_PACKS=0` turns them off (#204).
@@ -99,6 +107,11 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 - Clean-PR silence metric and large-diff clean corpus rows (#180).
 
 ### Changed
+- **Existing `REVIEW.md` files** — Argus now parses a `REVIEW.md` in the root. If
+  yours is ordinary prose or was written for another tool, the review stops with
+  `CONFIG_INVALID` before any model call. Rename the file, or put the text
+  under a `## Rubric` heading, change its other `##` headings to `###`, and keep
+  it under 20,000 characters (#238).
 - **`verify` exit code** — a review that did not run now counts as failed, even
   when the flow or app lane passes. This includes a pull request where every
   changed file matches `review.exclude`, such as a lockfile-only change (#236).
