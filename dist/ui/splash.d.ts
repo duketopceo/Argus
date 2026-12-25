@@ -9,32 +9,34 @@ export interface SplashTerminal {
     stdin: Pick<NodeJS.ReadStream, 'isTTY' | 'isRaw' | 'setRawMode' | 'on' | 'off' | 'resume' | 'pause'>;
     stdout: Pick<NodeJS.WriteStream, 'isTTY' | 'columns' | 'rows' | 'getColorDepth' | 'write' | 'writableNeedDrain'>;
 }
-/** Draws one frame; the pieces of the WebAssembly module the player needs. */
+/** Draws the splash. All of the picture, its motion and its colours are in Blood. */
 export interface SplashEye {
+    /** What to write to a terminal of this size to bring it up to date. */
     frame(cols: number, rows: number, view: EyeView): string;
-    /** A cell in eye units: half-widths from the middle of the eye. */
-    aim(cols: number, rows: number, col: number, row: number): Point;
 }
-export interface Point {
-    x: number;
-    y: number;
+/** A cell the mouse was over or clicked, and how many seconds ago. */
+export interface MouseSpot {
+    col: number;
+    row: number;
+    age: number;
 }
 export interface EyeView {
     /** Seconds since the splash began. */
     t: number;
-    light: Point;
-    /** The share of the small eyes that are awake, 0 to 1. */
-    awake: number;
-    click: Point;
-    /** Seconds since the latest click; NO_CLICK or more means none. */
-    clickAge: number;
+    colours: number;
+    /** The share of checks that passed, 0 to 1. The small eyes wake towards it. */
+    share: number;
+    mouse: MouseSpot;
+    click: MouseSpot;
 }
-export declare const NO_CLICK = 100;
+/** An age that means it never happened. */
+export declare const NEVER = 100;
 /**
- * Whether this terminal can show the splash and the user has not declined it.
- * The caller has already ruled out CI, `--json` and disabled colour.
+ * How many colours to draw the splash in, or 0 if this terminal cannot show it
+ * or the user has declined it. The caller has already ruled out CI, `--json`
+ * and disabled colour.
  */
-export declare function splashAllowed(env: NodeJS.ProcessEnv, terminal: SplashTerminal): boolean;
+export declare function splashColours(env: NodeJS.ProcessEnv, terminal: SplashTerminal): number;
 /**
  * Whether this process may change the terminal's settings. A background job
  * (`argus-reviewer init &`, `timeout 60 ...`) would be stopped for trying.
@@ -61,18 +63,10 @@ export declare function parseInput(data: string): {
     events: SplashInput[];
     rest: string;
 };
-/**
- * Turns whole frames into the cells that differ from what the screen shows.
- * Most of the picture is still, so this is a fraction of the bytes, which is
- * what keeps the eye smooth over SSH. It compares with the screen and not the
- * last frame, so skipped colour steps cannot add up.
- */
-export declare function createPainter(): {
-    reset(): void;
-    paint(frame: string): string;
-};
 export interface SplashOptions {
     terminal: SplashTerminal;
+    /** From `splashColours`. */
+    colours: number;
     /** Resolves with the share of checks that passed, 0 to 1. */
     checks: Promise<number>;
     load?: () => Promise<SplashEye>;

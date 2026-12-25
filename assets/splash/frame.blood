@@ -1,18 +1,26 @@
 namespace eyeball
 
-/// A cell's column in eye half-widths from the eye's middle, for a WebAssembly host's mouse.
-@export("eyeball_aim_x")
-pub fn aim_x(cols: u32, rows: u32, col: u32) -> f64 {
-    if cols == 0 || rows == 0 { return 0.0 }
-    (col.to_f64() - (cols - 1).to_f64() / 2.0) / 2.0 / eye_scale(cols.to_u64(), rows.to_u64())
+const HINT: str = "press any key to continue"
+/// How fast the small eyes may wake, as a share of them all each second.
+const WAKE_PER_SECOND: f64 = 0.45
+
+/// What the splash remembers between frames. The host keeps it, zeroed at first, and never reads it.
+@repr(C) @derive(Copy)
+pub struct Stage {
+    pub cols: u32 = 0
+    pub rows: u32 = 0
+    pub time: f64 = 0.0
+    pub light_x: f64 = 0.0
+    pub speed_x: f64 = 0.0
+    pub light_y: f64 = 0.0
+    pub speed_y: f64 = 0.0
+    pub awake: f64 = 0.0
 }
 
-/// A cell's row in the same units.
-@export("eyeball_aim_y")
-pub fn aim_y(cols: u32, rows: u32, row: u32) -> f64 {
-    if cols == 0 || rows == 0 { return 0.0 }
-    let scale = eye_scale(cols.to_u64(), rows.to_u64())
-    (row.to_f64() - eye_middle(rows.to_u64(), scale)) / scale
+/// Where a cell of the window is, in eye half-widths from the eye's middle.
+pub fn spot_at(cols: u64, rows: u64, col: u32, row: u32) -> (f64, f64) {
+    let scale = eye_scale(cols, rows)
+    ((col.to_f64() - (cols - 1).to_f64() / 2.0) / 2.0 / scale, (row.to_f64() - eye_middle(rows, scale)) / scale)
 }
 
 /// The eye's mood at `t` with the light at one spot and the latest click `click_age` seconds old.
@@ -44,15 +52,57 @@ pub fn awake_for(share: f64, total: u64) -> f64 {
     k * total.to_f64() + 4.0 * std.f64.smoothstep(0.96, 1.0, k)
 }
 
-/// Draws one frame into `out` for a WebAssembly host. Returns its length, or 0 if it does not fit.
-/// `share` is how many small eyes are awake, from 0 to 1. `click_age` is in seconds; 100 or more means no click.
+/// Moves the light and the waking eyes on to `t`. The light follows the mouse until it has been
+/// still for a while, then sweeps. Eyes wake no faster than a set pace, up to `share`.
+pub fn Stage.advance(s: Stage, t: f64, aim: (f64, f64), share: f64) -> Stage {
+    // A slow link skips frames. Short steps keep the spring stable while it catches up.
+    let dt = std.f64.clamp(t - s.time, 0.0, 1.0)
+    let steps = std.f64.ceil(dt / 0.034).to_u64()
+    let x = Spring { at: s.light_x, speed: s.speed_x }
+    let y = Spring { at: s.light_y, speed: s.speed_y }
+    for _ in 0..steps {
+        x = x.toward(aim.0, dt / steps.to_f64())
+        y = y.toward(aim.1, dt / steps.to_f64())
+    }
+    Stage {
+        time: t, light_x: x.at, speed_x: x.speed, light_y: y.at, speed_y: y.speed,
+        awake: std.f64.min(s.awake + dt * WAKE_PER_SECOND, share), ..s
+    }
+}
+
+/// Writes into `out` everything a terminal of `cols` by `rows` needs to show the splash at `t`
+/// seconds: the cells that changed, and after a change of size the whole screen. Returns the
+/// length, or 0 if it cannot. The last row holds the hint. `colours` is 256, or more for 24-bit.
+/// `share` of the small eyes may be awake. Ages are in seconds; 100 or more means never.
 @export("eyeball_frame")
-pub fn frame(mut out: [u8], cols: u32, rows: u32, mono: u32, t: f64, light_x: f64, light_y: f64, share: f64, click_x: f64, click_y: f64, click_age: f64) -> u32 {
-    if cols == 0 || rows == 0 || cols > 1000 || rows > 1000 || !(t >= 0.0 && t <= 1e6) || !(click_age >= 0.0) { return 0 }
-    let awake = awake_for(share, perches(cols.to_u64(), rows.to_u64()).len())
-    let mood = mood_at(t, light_x, light_y, awake, click_x, click_y, click_age)
+pub fn frame(mut out: [u8], mut screen: [Cell], mut stage: Stage, cols: u32, rows: u32, colours: u32, t: f64, share: f64, mouse_col: u32, mouse_row: u32, mouse_age: f64, click_col: u32, click_row: u32, click_age: f64) -> u32 {
+    if cols == 0 || rows < 2 || cols > 1000 || rows > 1000 { return 0 }
+    if !(t >= 0.0 && t <= 1e6 && mouse_age >= 0.0 && click_age >= 0.0) { return 0 }
+    let wide = cols.to_u64()
+    let high = (rows - 1).to_u64()
+    if screen.len < wide * high { return 0 }
     let bytes = std.bytes.Bytes.new()
-    paint(mut bytes, render(t, mood, cols.to_u64(), rows.to_u64()), cols.to_u64(), "\n", mono != 0)
+    bytes.push_str("\x1b[?2026h")
+    if stage.cols == 0 { stage = Stage { light_y: -1.0 } }
+    if stage.cols != cols || stage.rows != rows {
+        stage = Stage { cols, rows, ..stage }
+        for i in 0..wide * high { screen[i] = Cell { ch: 0, ir: 0, ig: 0, ib: 0, pr: 0, pg: 0, pb: 0 } }
+        bytes.push_str("\x1b[2J")
+        if wide >= HINT.len() {
+            move_to(mut bytes, rows.to_u64(), (wide - HINT.len()) / 2 + 1)
+            bytes.push_str("\x1b[2m")
+            bytes.push_str(HINT)
+            bytes.push_str("\x1b[0m")
+        }
+    }
+    let aim = if mouse_age < IDLE_AFTER { spot_at(wide, high, mouse_col, mouse_row) } else { sweep(t) }
+    stage = stage.advance(t, aim, std.f64.clamp(share, 0.0, 1.0))
+    let click = spot_at(wide, high, click_col, click_row)
+    let awake = awake_for(stage.awake, perches(wide, high).len())
+    let mood = mood_at(t, stage.light_x, stage.light_y, awake, click.0, click.1, click_age)
+    let palette: Palette = if colours <= 256 { .Table } else { .Full }
+    paint_changes(mut bytes, render(t, mood, wide, high), mut screen, wide, palette)
+    bytes.push_str("\x1b[?2026l")
     if bytes.len() > out.len { return 0 }
     let from = bytes.view_of()
     for i in 0..from.len { out[i] = from[i] }

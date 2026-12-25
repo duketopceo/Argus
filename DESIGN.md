@@ -528,7 +528,8 @@ cut.
   30 frames per second. It is a picture of Argus the watcher, **not a mark**:
   A1 stays the only product mark, and nothing from the splash may appear in an
   icon, glyph, comment, report, desk screen or marketing lockup.
-  - It plays only in an interactive 24-bit color terminal of 60x20 or larger.
+  - It plays only in an interactive terminal of 60x20 or larger with 24-bit or
+    256 colors.
     CI, pipes, `--json`, `NO_COLOR`, `--no-color`, `--no-splash`,
     `ARGUS_NO_SPLASH=1` and `ARGUS_NO_SPINNER=1` go straight to the checklist.
   - Any key ends it, and every exit restores the terminal. Left alone it ends

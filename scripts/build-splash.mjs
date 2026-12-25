@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const EXPORTS = ['memory', 'blood_alloc', 'eyeball_frame', 'eyeball_aim_x', 'eyeball_aim_y']
+const EXPORTS = ['memory', 'blood_alloc', 'eyeball_frame']
 
 // A unit test repeats this hash, so an edit without a rebuild cannot pass CI.
 const SOURCE = join(ROOT, 'assets/splash')

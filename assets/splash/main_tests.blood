@@ -129,3 +129,61 @@ test "iris fibres join up where the circle closes" {
         assert std.f64.abs(fibre(-turn, 72, 21) - fibre(1.0 - turn, 72, 21)) < 0.000001
     }
 }
+
+priv fn blank_screen(size: u64) -> Vec<Cell> { Vec.filled(size, Cell { ch: 0, ir: 0, ig: 0, ib: 0, pr: 0, pg: 0, pb: 0 }) }
+
+test "only changed cells are sent, and small colour steps never add up" {
+    let c = Cell { ch: 'a', ir: 200, ig: 200, ib: 200, pr: 8, pg: 8, pb: 8 }
+    let screen = blank_screen(2)
+    let sent: Vec<u64> = []
+    let papers: [u8; 5] = [8, 8, 12, 16, 16]
+    for p in papers {
+        let grid: Vec<Cell> = [c, Cell { pr: p, ..c }]
+        let out = std.bytes.Bytes.new()
+        paint_changes(mut out, grid, mut screen.items.slice_mut(0, 2), 2, .Full)
+        sent.push(out.len())
+    }
+    assert sent[0] > 0 && sent[1] == 0 && sent[2] == 0 && sent[3] > 0 && sent[4] == 0
+}
+
+test "the 256-colour table keeps greys grey and strong colours strong" {
+    assert table_index(Rgb { r: 0.0, g: 0.0, b: 0.0 }) == 16
+    assert table_index(Rgb { r: 255.0, g: 255.0, b: 255.0 }) == 231
+    assert table_index(Rgb { r: 128.0, g: 128.0, b: 128.0 }) == 244
+    assert table_index(Rgb { r: 255.0, g: 0.0, b: 0.0 }) == 196
+    for i in 0..256u64 {
+        let x = i.to_f64()
+        assert table_index(Rgb { r: x, g: 255.0 - x, b: 40.0 }) >= 16
+    }
+}
+
+test "the light follows the mouse and eyes wake no further than their share" {
+    let s = Stage { cols: 80, rows: 24, light_y: -1.0 }
+    for i in 1..200u64 {
+        s = s.advance(i.to_f64() / 30.0, (0.8, 0.2), 0.5)
+        assert s.awake <= 0.5
+    }
+    assert std.f64.abs(s.light_x - 0.8) < 0.01 && std.f64.abs(s.light_y - 0.2) < 0.01
+    assert s.awake == 0.5
+}
+
+test "motion catches up after skipped frames" {
+    let smooth = Stage { light_y: -1.0 }
+    let slow = Stage { light_y: -1.0 }
+    for i in 1..31u64 { smooth = smooth.advance(i.to_f64() / 30.0, (0.8, 0.2), 1.0) }
+    for i in 1..4u64 { slow = slow.advance(i.to_f64() / 3.0, (0.8, 0.2), 1.0) }
+    assert std.f64.abs(smooth.awake - slow.awake) < 0.001
+    assert std.f64.abs(smooth.light_x - slow.light_x) < 0.01
+}
+
+test "a frame clears once for each size, and refuses what it cannot draw" {
+    let out: Vec<u8> = Vec.filled(200000, 0)
+    let screen = blank_screen(4000)
+    let stage = Stage {}
+    let big = frame(mut out.items.slice_mut(0, 200000), mut screen.items.slice_mut(0, 4000), mut stage, 80, 24, 256, 1.0, 0.5, 0, 0, 100.0, 0, 0, 100.0)
+    let next = frame(mut out.items.slice_mut(0, 200000), mut screen.items.slice_mut(0, 4000), mut stage, 80, 24, 256, 1.03, 0.5, 0, 0, 100.0, 0, 0, 100.0)
+    let sized = frame(mut out.items.slice_mut(0, 200000), mut screen.items.slice_mut(0, 4000), mut stage, 90, 24, 256, 1.06, 0.5, 0, 0, 100.0, 0, 0, 100.0)
+    assert big > 4000 && next > 0 && next < big / 2 && sized > big / 2
+    assert frame(mut out.items.slice_mut(0, 200000), mut screen.items.slice_mut(0, 4000), mut stage, 200, 60, 256, 1.1, 0.5, 0, 0, 100.0, 0, 0, 100.0) == 0
+    assert frame(mut out.items.slice_mut(0, 100), mut screen.items.slice_mut(0, 4000), mut stage, 80, 24, 256, 1.1, 0.5, 0, 0, 100.0, 0, 0, 100.0) == 0
+}

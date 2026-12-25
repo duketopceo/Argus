@@ -2,7 +2,7 @@ import { DEFAULT_BUDGET_USD, resolveConfig } from '../config.js'
 import { defaultExec, detectEnvironment, type EnvironmentReport } from '../detect.js'
 import { DEFAULT_BRANCH as DEFAULT_PR_BRANCH, validateRepo, validateBranch, initPr } from '../onboarding/pr.js'
 import { renderScaffold, scaffoldChecklist } from '../onboarding/scaffold.js'
-import { inForeground, playSplash, splashAllowed } from '../ui/splash.js'
+import { inForeground, playSplash, splashColours } from '../ui/splash.js'
 import { type Ctx, type CliDeps, keepAliveInteractive, usageError, reportError } from './shared.js'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -116,16 +116,17 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
   })
   // The splash plays before any file is written, so Ctrl+C leaves no trace.
   const terminal = deps.terminal ?? (deps.out === undefined ? process : undefined)
+  const colours = terminal === undefined ? 0 : splashColours(ctx.env, terminal)
   if (
     terminal !== undefined &&
     !values['no-splash'] &&
     !ctx.json &&
     ctx.style.enabled &&
     keepAliveInteractive(ctx) &&
-    splashAllowed(ctx.env, terminal) &&
+    colours > 0 &&
     (deps.terminal !== undefined || (await inForeground()))
   ) {
-    const outcome = await playSplash({ terminal, checks: detecting.then(passedShare) })
+    const outcome = await playSplash({ terminal, colours, checks: detecting.then(passedShare) })
     if (outcome === 'interrupted') return 130
   }
   const env = await detecting

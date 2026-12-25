@@ -38,7 +38,7 @@ const NIGHT: Rgb = Rgb { r: 14.0, g: 18.0, b: 44.0 }
 const DAWN: Rgb = Rgb { r: 104.0, g: 58.0, b: 62.0 }
 
 /// One character with its ink and paper colours.
-@derive(Copy, Eq)
+@repr(C) @derive(Copy, Eq)
 pub struct Cell { pub ch: u8, pub ir: u8, pub ig: u8, pub ib: u8, pub pr: u8, pub pg: u8, pub pb: u8 }
 
 /// A ring spreading from a click: light in the sky, or water (`wet`) on the eye itself.

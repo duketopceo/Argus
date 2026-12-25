@@ -8,10 +8,11 @@ import { join } from 'node:path'
 import { main, type CliDeps } from '../../src/cli.js'
 import { SPLASH_SOURCE_SHA256 } from '../../src/ui/splash-wasm.generated.js'
 import {
-  createPainter, loadEye, NO_CLICK, parseInput, playSplash, splashAllowed,
+  loadEye, NEVER, parseInput, playSplash, splashColours,
   type EyeView, type SplashEye, type SplashOptions, type SplashTerminal,
 } from '../../src/ui/splash.js'
 
+const FULL = 2 ** 24
 const ESC = '\x1b'
 const LEFT_ALT_SCREEN = `${ESC}[?1049l`
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGTSTP'] as const
@@ -81,7 +82,6 @@ function fakeEye(onFrame: (view: EyeView, n: number) => void = () => undefined):
       onFrame(view, ++n)
       return 'eye'
     },
-    aim: (_cols, _rows, col, row) => ({ x: col, y: row }),
   }
 }
 
@@ -98,6 +98,7 @@ async function play(term: ReturnType<typeof fakeTerminal>, opts: Partial<SplashO
   const before = signalCount()
   const outcome = await playSplash({
     terminal: term.terminal,
+    colours: FULL,
     checks: Promise.resolve(1),
     load: async () => fakeEye(),
     ...opts,
@@ -113,10 +114,14 @@ async function play(term: ReturnType<typeof fakeTerminal>, opts: Partial<SplashO
   return outcome
 }
 
-describe('splashAllowed', () => {
+describe('splashColours', () => {
   it('allows a large 24-bit terminal', () => {
-    expect(splashAllowed({}, fakeTerminal().terminal)).toBe(true)
-    expect(splashAllowed({ ARGUS_NO_SPLASH: '0' }, fakeTerminal().terminal)).toBe(true)
+    expect(splashColours({}, fakeTerminal().terminal)).toBe(FULL)
+    expect(splashColours({ ARGUS_NO_SPLASH: '0' }, fakeTerminal().terminal)).toBe(FULL)
+  })
+
+  it('falls back to 256 colours', () => {
+    expect(splashColours({ TERM: 'xterm-256color' }, fakeTerminal({ depth: 8 }).terminal)).toBe(256)
   })
 
   it.each([
@@ -126,100 +131,24 @@ describe('splashAllowed', () => {
     ['piped stdout', {}, { stdoutTTY: false }],
     ['too narrow', {}, { cols: 59 }],
     ['too short', {}, { rows: 19 }],
-    ['256 colours', {}, { depth: 8 }],
+    ['16 colours', {}, { depth: 4 }],
   ])('refuses: %s', (_name, env, over) => {
-    expect(splashAllowed(env, fakeTerminal(over).terminal)).toBe(false)
+    expect(splashColours(env, fakeTerminal(over).terminal)).toBe(0)
   })
 })
 
 describe('24-bit colour without COLORTERM, as over SSH', () => {
-  const allowed = (env: NodeJS.ProcessEnv) => splashAllowed(env, fakeTerminal({ depth: 1 }).terminal)
+  const colours = (env: NodeJS.ProcessEnv) => splashColours(env, fakeTerminal({ depth: 1 }).terminal)
 
   it.each(['foot', 'xterm-ghostty', 'xterm-kitty', 'alacritty', 'wezterm'])('knows %s by its TERM', (TERM) => {
-    expect(allowed({ TERM })).toBe(true)
+    expect(colours({ TERM })).toBe(FULL)
   })
 
   it.each([
     [{}], [{ TERM: 'xterm-256color' }], [{ TERM: 'dumb' }], [{ TERM: 'footer' }],
     [{ TERM: 'foot', FORCE_COLOR: '1' }], [{ TERM: 'foot', NODE_DISABLE_COLORS: '1' }],
   ])('still refuses %j', (env) => {
-    expect(allowed(env)).toBe(false)
-  })
-})
-
-describe('createPainter', () => {
-  const at = (row: number, col: number): string => `${ESC}[${row};${col}H`
-  const paper = (n: number): string => `${ESC}[48;2;${n};${n};${n}m`
-  const ink = (n: number): string => `${ESC}[38;2;${n};${n};${n}m`
-  const RESET = `${ESC}[0m`
-
-  it('sends a whole frame first, then only what changed', () => {
-    const painter = createPainter()
-    expect(painter.paint(`${paper(8)}ab\ncd${RESET}`)).toBe(`${at(1, 1)}${paper(8)}ab${at(2, 1)}cd${RESET}`)
-    expect(painter.paint(`${paper(8)}ab\ncd${RESET}`)).toBe('')
-    expect(painter.paint(`${paper(8)}ab\ncX${RESET}`)).toBe(`${at(2, 2)}${paper(8)}X${RESET}`)
-    painter.reset()
-    expect(painter.paint(`${paper(8)}ab\ncX${RESET}`)).toContain('ab')
-  })
-
-  it('skips one colour step, but never lets skipped steps add up', () => {
-    const painter = createPainter()
-    painter.paint(`${paper(8)} ${RESET}`)
-    expect(painter.paint(`${paper(12)} ${RESET}`)).toBe('')
-    expect(painter.paint(`${paper(16)} ${RESET}`)).toBe(`${at(1, 1)}${paper(16)} ${RESET}`)
-  })
-
-  it('ignores the ink of a blank, and returns to the default colours', () => {
-    const painter = createPainter()
-    painter.paint(`${paper(8)}${ink(8)} ${RESET}`)
-    expect(painter.paint(`${paper(8)}${ink(200)} ${RESET}`)).toBe('')
-    expect(painter.paint(`${paper(80)}${ink(200)}a${RESET}b`)).toBe(
-      `${at(1, 1)}${paper(80)}${ink(200)}a${RESET}b${RESET}`,
-    )
-  })
-
-  it('leaves the same picture on screen as whole frames would', async () => {
-    const eye = await loadEye()
-    const painter = createPainter()
-    const [cols, rows] = [80, 23]
-    type Seen = { char: string; ink: number[]; paper: number[] }
-    const draw = (screen: Map<string, Seen>, output: string): Map<string, Seen> => {
-      let [row, col, front, back] = [1, 1, [] as number[], [] as number[]]
-      // eslint-disable-next-line no-control-regex
-      for (const m of output.matchAll(/\x1b\[([\d;]*)([Hm])|(\n)|([ -~])/g)) {
-        const args = (m[1] ?? '').split(';').map(Number)
-        if (m[2] === 'H') [row, col] = [args[0]!, args[1]!]
-        else if (m[2] === 'm' && args[0] === 0) [front, back] = [[], []]
-        else if (m[2] === 'm' && args[0] === 38) front = args.slice(2)
-        else if (m[2] === 'm') back = args.slice(2)
-        else if (m[3] !== undefined) [row, col] = [row + 1, 1]
-        else screen.set(`${row},${col++}`, { char: m[4]!, ink: front, paper: back })
-      }
-      return screen
-    }
-    const screen = new Map<string, Seen>()
-    let [whole, sent, worst] = [0, 0, 0]
-    for (let n = 0; n < 60; n++) {
-      const t = n / 30
-      const clickAge = t > 1 ? t - 1 : NO_CLICK
-      const frame = eye.frame(cols, rows, {
-        t, light: { x: Math.sin(t), y: -1 }, awake: t / 2, click: { x: 0, y: 0 }, clickAge,
-      })
-      const changes = painter.paint(frame)
-      whole += frame.length
-      sent += changes.length
-      draw(screen, changes)
-      const wanted = draw(new Map(), frame)
-      expect(screen.size).toBe(cols * rows)
-      for (const [key, want] of wanted) {
-        const got = screen.get(key)!
-        if (got.char !== want.char) throw new Error(`frame ${n}, cell ${key}: ${got.char} for ${want.char}`)
-        const pairs = want.char === ' ' ? [[got.paper, want.paper]] : [[got.paper, want.paper], [got.ink, want.ink]]
-        for (const [a, b] of pairs) worst = Math.max(worst, ...b!.map((v, i) => Math.abs(v - a![i]!)))
-      }
-    }
-    expect(worst).toBeLessThanOrEqual(4)
-    expect(sent).toBeLessThan(whole / 2)
+    expect(colours(env)).toBe(0)
   })
 })
 
@@ -282,8 +211,8 @@ describe('playSplash', () => {
     expect(outcome).toBe('done')
     expect(views.at(-1)?.t).toBeGreaterThan(4)
     expect(views.at(-1)?.t).toBeLessThan(5)
-    expect(views.at(-1)?.awake).toBe(0.5)
-    expect(views[0]?.clickAge).toBe(NO_CLICK)
+    expect(views.at(-1)?.share).toBe(0.5)
+    expect(views[0]).toMatchObject({ colours: FULL, mouse: { age: NEVER }, click: { age: NEVER } })
   })
 
   it('wakes no eyes when no check passes, or when checking fails', async () => {
@@ -291,7 +220,7 @@ describe('playSplash', () => {
       let most = 0
       await play(fakeTerminal(), {
         checks: check(),
-        load: async () => fakeEye((v) => (most = Math.max(most, v.awake))),
+        load: async () => fakeEye((v) => (most = Math.max(most, v.share))),
         now: fastClock(10),
       })
       expect(most).toBe(0)
@@ -327,8 +256,8 @@ describe('playSplash', () => {
     })
     expect(last?.t).toBeGreaterThan(18)
     expect(last?.t).toBeLessThan(22)
-    expect(last?.click).toEqual({ x: 3, y: 2 })
-    expect(last?.light.x).toBeCloseTo(3, 0)
+    expect(last?.click).toMatchObject({ col: 3, row: 2 })
+    expect(last?.mouse).toMatchObject({ col: 3, row: 2 })
   })
 
   it('keeps listening after the mouse is off, until the terminal answers', async () => {
@@ -402,6 +331,7 @@ describe('playSplash', () => {
     const term = fakeTerminal()
     const outcome = await playSplash({
       terminal: term.terminal,
+      colours: FULL,
       checks: Promise.resolve(1),
       load: async () => {
         throw new Error('no wasm')
@@ -412,16 +342,20 @@ describe('playSplash', () => {
     expect(term.raw).toEqual([])
   })
 
-  it('clears and starts again when the window changes size', async () => {
+  it('draws for the size the window has now', async () => {
     const term = fakeTerminal()
+    const sizes = new Set<number>()
     await play(term, {
-      load: async () => fakeEye((_v, n) => n === 3 && Object.assign(term.stdout, { columns: 100 })),
+      load: async () => ({
+        frame: (cols) => {
+          sizes.add(cols)
+          term.stdout.columns = 100
+          return 'eye'
+        },
+      }),
       now: fastClock(4),
     })
-    // Once to enter, once for the first frame, once for the new size.
-    expect(term.text().split(`${ESC}[2J`)).toHaveLength(4)
-    expect(term.text().split('press any key')).toHaveLength(3)
-    expect(term.text().split('eye')).toHaveLength(3)
+    expect([...sizes]).toEqual([80, 100])
   })
 
   it('draws nothing while the terminal is behind', async () => {
@@ -434,43 +368,97 @@ describe('playSplash', () => {
 })
 
 describe('the embedded eye', () => {
-  const view: EyeView = { t: 1, light: { x: 0, y: -1 }, awake: 0, click: { x: 0, y: 0 }, clickAge: NO_CLICK }
-  // eslint-disable-next-line no-control-regex
-  const plain = (frame: string): string => frame.replace(/\x1b\[[\d;]*m/g, '')
+  const never = { col: 0, row: 0, age: NEVER }
+  const view: EyeView = { t: 1, colours: FULL, share: 0, mouse: never, click: never }
 
-  it('fills the grid it is asked for, with printable ASCII', async () => {
-    const eye = await loadEye()
-    for (const [cols, rows] of [[60, 19], [80, 23], [200, 60], [1, 1]] as const) {
-      const lines = plain(eye.frame(cols, rows, view)).split('\n')
-      expect(lines).toHaveLength(rows)
-      for (const line of lines) expect(line).toMatch(new RegExp(`^[ -~]{${cols}}$`))
+  type Seen = { char: string; ink: string; paper: string }
+  /** Draws terminal output on a screen, as a terminal would. */
+  function draw(output: string, screen = new Map<string, Seen>()): Map<string, Seen> {
+    let [row, col, ink, paper] = [1, 1, '', '']
+    // eslint-disable-next-line no-control-regex
+    for (const [, args = '', kind, char] of output.matchAll(/\x1b\[([?\d;]*)([A-Za-z])|([^\x1b])/g)) {
+      if (char !== undefined) screen.set(`${row},${col++}`, { char, ink, paper })
+      else if (kind === 'J') screen.clear()
+      else if (kind === 'H') [row, col] = args.split(';').map(Number) as [number, number]
+      else if (kind === 'm' && args.startsWith('38')) ink = args
+      else if (kind === 'm' && args.startsWith('48')) paper = args
+      else if (kind === 'm') [ink, paper] = ['', '']
     }
+    return screen
+  }
+  const text = (screen: Map<string, Seen>, row: number, cols: number): string =>
+    Array.from({ length: cols }, (_, i) => screen.get(`${row},${i + 1}`)?.char ?? '').join('')
+
+  it.each([FULL, 256])('fills the window with printable ASCII in %i colours', async (colours) => {
+    for (const [cols, rows] of [[60, 20], [80, 24], [200, 60]] as const) {
+      const output = (await loadEye()).frame(cols, rows, { ...view, colours })
+      const screen = draw(output)
+      for (let row = 1; row < rows; row++) expect(text(screen, row, cols)).toMatch(new RegExp(`^[ -~]{${cols}}$`))
+      expect(text(screen, rows, cols)).toBe('press any key to continue')
+      expect(output.includes('8;5;')).toBe(colours === 256)
+      expect(output.includes('8;2;')).toBe(colours === FULL)
+    }
+  })
+
+  it.each([FULL, 256])('sends only changes, and they add up to the whole picture in %i colours', async (colours) => {
+    const eye = await loadEye()
+    const [cols, rows] = [80, 24]
+    const screen = new Map<string, Seen>()
+    let first = 0
+    let later = 0
+    for (let n = 0; n <= 45; n++) {
+      const t = n / 30
+      const now = { ...view, t, colours, share: 0, mouse: never, click: { col: 70, row: 2, age: t > 1 ? t - 1 : NEVER } }
+      const changes = eye.frame(cols, rows, now)
+      if (n === 0) first = changes.length
+      else later = Math.max(later, changes.length)
+      draw(changes, screen)
+      if (n !== 45) continue
+      // A second size forces a full redraw at the same moment.
+      eye.frame(cols + 1, rows, now)
+      const whole = draw(eye.frame(cols, rows, now))
+      expect(screen.size).toBe(whole.size)
+      for (const [key, want] of whole) {
+        const got = screen.get(key)!
+        expect(got.char, key).toBe(want.char)
+        for (const part of want.char === ' ' ? (['paper'] as const) : (['paper', 'ink'] as const)) {
+          const [a, b] = [got[part], want[part]].map((v) => v.split(';').slice(2).map(Number)) as [number[], number[]]
+          const off = Math.max(0, ...a.map((v, i) => Math.abs(v - b[i]!)))
+          expect(off, `${key} ${part}`).toBeLessThanOrEqual(colours === FULL ? 4 : 0)
+        }
+      }
+    }
+    expect(later).toBeLessThan(first)
   })
 
   it('counts the eyes that are awake', async () => {
-    const eye = await loadEye()
-    for (const [cols, rows] of [[60, 19], [110, 35], [200, 60]] as const) {
-      const awake = (share: number): [number, number] => {
-        const caption = /(\d+) of (\d+) eyes awake/.exec(plain(eye.frame(cols, rows, { ...view, awake: share })))
+    for (const [cols, rows] of [[60, 20], [110, 36], [200, 61]] as const) {
+      const awake = async (share: number): Promise<[number, number]> => {
+        const eye = await loadEye()
+        const screen = new Map<string, Seen>()
+        for (let t = 0; t <= 4; t += 0.5) draw(eye.frame(cols, rows, { ...view, t, share }), screen)
+        const caption = /(\d+) of (\d+) eyes awake/.exec(text(screen, rows - 1, cols))
         return [Number(caption?.[1]), Number(caption?.[2])]
       }
-      const [none, total] = awake(0)
+      const [none, total] = await awake(0)
       expect(total).toBeGreaterThan(0)
       expect(none).toBe(0)
       // A sky that holds fewer than 100 eyes must still show the true share.
-      expect(awake(0.5)[0]).toBe(Math.floor(total / 2))
-      expect(awake(1)[0]).toBe(total)
+      expect((await awake(0.5))[0]).toBe(Math.floor(total / 2))
+      expect((await awake(1))[0]).toBe(total)
     }
   })
 
-  it('maps the mouse to the eye, and a click changes the picture', async () => {
-    const eye = await loadEye()
-    expect(eye.aim(81, 23, 40, 0).x).toBe(0)
-    expect(eye.aim(81, 23, 40, 0).y).toBeLessThan(-0.5)
-    expect(eye.aim(81, 23, 80, 0).x).toBeGreaterThan(1)
-    const calm = eye.frame(80, 23, view)
-    expect(eye.frame(80, 23, view)).toBe(calm)
-    expect(eye.frame(80, 23, { ...view, clickAge: 0.5 })).not.toBe(calm)
+  it('answers the mouse', async () => {
+    const after = async (over: Partial<EyeView>): Promise<string> => {
+      const eye = await loadEye()
+      eye.frame(80, 24, view)
+      return eye.frame(80, 24, { ...view, t: 1.5, ...over })
+    }
+    const calm = await after({})
+    expect(await after({})).toBe(calm)
+    expect(await after({ mouse: { col: 5, row: 20, age: 0 } })).not.toBe(calm)
+    expect(await after({ click: { col: 5, row: 2, age: 0.5 } })).not.toBe(calm)
   })
 
   it('was built from the committed Blood source (assets/splash/README.md)', async () => {
@@ -485,7 +473,7 @@ describe('the embedded eye', () => {
   it('refuses a size it cannot draw', async () => {
     const eye = await loadEye()
     expect(() => eye.frame(0, 10, view)).toThrow('no frame')
-    expect(() => eye.frame(1001, 1, view)).toThrow('no frame')
+    expect(() => eye.frame(1001, 20, view)).toThrow('no frame')
   })
 })
 

@@ -5,8 +5,9 @@ The eye that `argus-reviewer init` plays, written in
 product mark is the Ocellus in `assets/brand/` (see `DESIGN.md` 6.5).
 
 `src/ui/splash-wasm.generated.ts` holds this code compiled to WebAssembly. The
-module has no imports, so it can only compute frames. `src/ui/splash.ts` owns
-input, timing and terminal state.
+module has no imports, so it can only compute. It returns what to write: the cells
+that changed, in 24-bit or 256 colours. `src/ui/splash.ts` owns input, timing and
+terminal state.
 
 After an edit, rebuild with Blood 0.0.22 and a linker that provides `wasm-ld`. From the
 repository root:
