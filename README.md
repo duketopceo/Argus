@@ -28,14 +28,14 @@ npx -y github:duketopceo/Argus init --pr
 
 In a terminal, it walks you through setup:
 
-1. Uses the `OPENROUTER_API_KEY` in your shell, or opens OpenRouter so you can create a key with a $5 limit.
+1. Uses the `OPENROUTER_API_KEY` in your shell, or opens OpenRouter so you can create a key with a $5 limit. That key expires after 30 days, so replace it before then.
 2. Asks before it saves that key as a repository secret.
 3. Reviews your last commit, so you see a real result. This is billed to your key and capped at $1 by default.
 4. Opens a pull request with the workflows, a config and a smoke test. It never overwrites a file.
 
 Merge that pull request, and later ones from branches in your repository get a review. GitHub does not share secrets with pull requests from forks or Dependabot, so Argus cannot review those by default.
 
-If you did not save the key in step 2, run `gh secret set OPENROUTER_API_KEY`. To get the files in your working tree without a pull request, leave out `--pr`. Options, defaults and what is sent to the model provider: [`docs/onboarding.md`](docs/onboarding.md).
+If you did not save a key in step 2, get one at [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) and run `gh secret set OPENROUTER_API_KEY`. To get the files in your working tree without a pull request, leave out `--pr`. Options, defaults and what is sent to the model provider: [`docs/onboarding.md`](docs/onboarding.md).
 
 ## What lands on your PR
 
@@ -102,7 +102,7 @@ Every option: [`src/config.ts`](src/config.ts). Large pull requests, model choic
 
 ## Security
 
-Argus treats pull request content as hostile. In a pull request run it never executes config code from the branch. The optional tests that reproduce a bug run in a sandbox with no network, and only trusted authors or a label can start them on a fork.
+Argus treats pull request content as hostile. It never executes config code from a fork. Pull requests from branches in your own repository are trusted, so their `argus-reviewer.config.ts` runs in the job next to your key. The optional tests that reproduce a bug run in a sandbox with no network, and only trusted authors or a label can start them on a fork.
 
 The diff goes to your model provider as it is, including any secret someone committed. Detected secrets are masked in what Argus posts. Threat model: [`SECURITY.md`](SECURITY.md).
 

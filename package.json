@@ -43,7 +43,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
-    "prepare": "npm run build && chmod +x dist/cli.js",
+    "prepare": "npm run build && node -e \"require('fs').chmodSync('dist/cli.js',0o755)\"",
     "eval": "node evals/run.mjs",
     "watch": "node scripts/watch.mjs",
     "smoke:dashboard": "node tests/e2e/dashboard-smoke.mjs",

@@ -59,7 +59,7 @@ inputs:
     default: ''
     required: false
   code-model:
-    description: Optional OpenRouter model slug for code review (e.g. openai/gpt-5-mini). Wins over the checkout's config code_model, including on pull_request events, where PR config never executes.
+    description: Optional OpenRouter model slug for code review (e.g. openai/gpt-5-mini). Wins over the checkout's config code_model, including on fork pull requests, where PR config never executes.
     default: ''
     required: false
   review-profiles:
