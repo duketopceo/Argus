@@ -190,6 +190,7 @@ export async function runVerify(input) {
             usage: providerUsageFromCalls(report?.calls),
             budget: budgetFor('review', input, report),
             headBinding: report?.headBinding,
+            ...(report?.protocol !== undefined ? { protocol: report.protocol } : {}),
         });
     }
     if (input.selection.flow) {

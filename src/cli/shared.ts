@@ -151,6 +151,10 @@ const HELP_GROUPS: { title: string; commands: [signature: string[], description:
         'Audit a tree: deterministic rules + secrets; --model adds model findings.',
       ],
       [
+        ['protocol show [--base <ref>]'],
+        'Show the effective review policy and protocol hash.',
+      ],
+      [
         ['delegate "<task>" [--url <target>] [--host <a0-url>]'],
         'Send a task to an Agent Zero instance.',
       ],

@@ -173,9 +173,10 @@ export default defineConfig({
 ```
 
 or per deployment: `ARGUS_REVIEW_PROFILES="security,perf"` (action input
-`review-profiles`). The `security` lens runs alongside the deterministic
-secrets scan (on by default — `review.rules` controls it) — the rubric
-steers the model toward exploitability; the regex lane catches
+`review-profiles`). A repo-level `REVIEW.md` can declare profiles too; the
+environment override applies last. The `security` lens runs alongside the
+deterministic secrets scan (on by default — `review.rules` controls it) — the
+rubric steers the model toward exploitability; the regex lane catches
 secret-shaped literals even when the model doesn't.
 
 Language lenses (TypeScript/JavaScript, Python, Go, SQL) auto-append from
@@ -198,9 +199,61 @@ export default defineConfig({
 ```
 
 `ARGUS_REVIEW_INSTRUCTIONS` (a JSON `[{glob, rule}]` string; action input
-`review-instructions`) overrides the config value and is the only way to set
-rules on lanes where PR-controlled config never executes. Malformed entries
-fail config load naming the entry.
+`review-instructions`) overrides the config and base-policy values. Malformed
+entries fail config load naming the entry.
+
+### Base-branch review policy
+
+Add `REVIEW.md` at the repository root to keep review prompt policy in the
+repo itself:
+
+```markdown
+profiles: security, perf
+lang-packs: true
+
+## Rules
+- `db/migrations/**`: Every migration must be reversible.
+- `src/ui/**`: Flag missing aria labels.
+
+## Rubric
+Prefer explicit error handling.
+Call out swallowed exceptions.
+```
+
+Argus reads `REVIEW.md` from the review base commit — never from the PR head,
+the checked-out worktree, or an uncommitted edit. PR runs fetch the blob at
+that exact base SHA through the GitHub Contents API (falling back to git);
+fixture and local `--base` runs use git. A missing file is normal. A file
+larger than 64 KiB, unknown metadata/profile/section names, malformed rule
+bullets, duplicate sections, more than 200 rules, or a rubric over 20,000
+characters fails closed before any model call (`CONFIG_INVALID`).
+
+Supported metadata is `profiles` (`security`, `perf`, `debloat`),
+`lang-packs` or `language-packs` (`true`/`false`), plus `## Rules` bullets
+(`- <glob>: <rule>`, with the glob optionally backticked) and freeform
+`## Rubric` text. Fields the file
+declares override trusted config; omitted fields inherit config. An explicit
+empty value (for example `profiles:` or an empty `## Rules`) clears the prior
+value. Operator overrides (`ARGUS_REVIEW_PROFILES`,
+`ARGUS_REVIEW_LANG_PACKS`, `ARGUS_REVIEW_INSTRUCTIONS`, and their action
+inputs) apply last.
+
+The effective prompt policy — profiles, language packs, per-path rules, and
+rubric — is canonicalized and SHA-256 hashed. The hash and base-commit
+provenance are recorded in `code-review.json` and the manifest, and shown in
+the sticky Diagnostics fold as
+`Protocol: <12-hex> (REVIEW.md @ <base-sha12>)`. Inspect the same policy
+locally with:
+
+```bash
+argus protocol show                  # repo's default base
+argus protocol show --base main
+argus protocol show --base main --json
+```
+
+If the base commit or `REVIEW.md` blob cannot be read, Argus warns, records
+`baseStatus: "unavailable"` in the stamp, and continues with config plus
+operator overrides. It never falls back to HEAD or the worktree.
 
 ### Deterministic ruleset lane
 

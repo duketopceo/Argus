@@ -1,4 +1,4 @@
-import { parseInstructions, checkRequestTimeoutMs, parseBudgetSetting, applyBudgetSetting, UNCAPPED_WARNING, resolveBlockSeverities, resolveBatchModel, resolveMaxComments, resolveNitsInline } from '../config.js'
+import { checkRequestTimeoutMs, parseBudgetSetting, applyBudgetSetting, UNCAPPED_WARNING, resolveBlockSeverities, resolveBatchModel, resolveMaxComments, resolveNitsInline } from '../config.js'
 import { setLiveDir, debug } from '../debug.js'
 import { defaultExec } from '../detect.js'
 import { type PrMeta, fetchPrMeta, fetchCheckRuns } from '../evidence/ci.js'
@@ -15,12 +15,14 @@ import { type ProbeRecord, runProbeLane } from '../probe/queue.js'
 import { classifyHeadBinding, readCheckoutSha, isHeadBindingConclusive } from '../report/manifest.js'
 import { type FindingAdjudicationAudit, adjudicateFindings } from '../review/adjudicate.js'
 import { planChunks } from '../review/chunks.js'
-import { isReviewProfile, selectLangPacks } from '../review/packs.js'
+import { selectLangPacks } from '../review/packs.js'
 import { reflectFindings, type FindingReflectionAudit } from '../review/reflect.js'
 import { type RuleFinding, rulesLaneScans, runRules } from '../review/rules.js'
 import { appendSpend, evaluateCaps, periodSpend, resolveBudgetCaps, resolveJournalDir } from '../spend.js'
 import { partitionByExclude, rulesForFiles } from '../review/scope.js'
 import { type SecretsScanResult, materializeMergeBaseDiff } from '../review/secrets.js'
+import { loadBaseReviewPolicy } from '../review/base-policy.js'
+import { resolveEffectiveProtocol, stampReviewProtocol, type ReviewProtocol, type ReviewProtocolStamp } from '../review/protocol.js'
 import { resolveGitHost } from '../github/host.js'
 import { capPlanDocFindings } from '../review/plandocs.js'
 import { capTestFindings } from '../review/testfiles.js'
@@ -135,37 +137,6 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
   // the review model, since PR-controlled config never executes.
   const envCodeModel = ctx.env.ARGUS_CODE_MODEL?.trim()
   if (envCodeModel !== undefined && envCodeModel !== '') config.code_model = envCodeModel
-  // ARGUS_REVIEW_PROFILES (comma-separated lens names) follows the same
-  // operator-env pattern as ARGUS_CODE_MODEL — the only way to pick lenses
-  // in the untrusted lane.
-  const envProfiles = ctx.env.ARGUS_REVIEW_PROFILES?.trim()
-  if (envProfiles !== undefined && envProfiles !== '') {
-    config.review.profiles = envProfiles
-      .split(',')
-      .map((s) => s.trim())
-      .filter(isReviewProfile)
-  }
-  // ARGUS_REVIEW_LANG_PACKS (1/0) — operator-env lever for U10 language
-  // rubrics; the only way to flip them in the untrusted lane.
-  const envLangPacks = ctx.env.ARGUS_REVIEW_LANG_PACKS?.trim().toLowerCase()
-  if (envLangPacks !== undefined && envLangPacks !== '') {
-    if (envLangPacks === '0' || envLangPacks === 'false' || envLangPacks === 'off') {
-      config.review.langPacks = false
-    } else if (envLangPacks === '1' || envLangPacks === 'true' || envLangPacks === 'on') {
-      config.review.langPacks = true
-    }
-  }
-  // ARGUS_REVIEW_INSTRUCTIONS (JSON [{glob, rule}]) follows the same
-  // operator-env pattern — the only lever in the untrusted lane. Invalid
-  // JSON or a malformed entry warns and keeps the config value.
-  const envInstructions = ctx.env.ARGUS_REVIEW_INSTRUCTIONS?.trim()
-  if (envInstructions !== undefined && envInstructions !== '') {
-    try {
-      config.review.instructions = parseInstructions(JSON.parse(envInstructions))
-    } catch (e) {
-      ctx.err(`warning: ignoring invalid ARGUS_REVIEW_INSTRUCTIONS: ${(e as Error).message}`)
-    }
-  }
   // ARGUS_REVIEW_REFLECTION (1/0) follows the same operator-env pattern —
   // the only lever in the untrusted lane, where config never executes.
   const envReflection = ctx.env.ARGUS_REVIEW_REFLECTION?.trim()
@@ -212,6 +183,10 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     `repo=${repo ?? 'none'} pr=${pr ?? 'none'} model=${model} budget=${config.codeReviewBudgetUsd ?? 'UNCAPPED'}`,
   )
 
+  // Declared before `skip` so later skip reports can carry the protocol that
+  // shaped the run. Populated from the base commit after PR metadata resolves.
+  let protocolStamp: ReviewProtocolStamp | undefined
+
   // Declared before `skip` so the empty-diff skip report can carry the
   // reviewed range; populated after the PR-context guard below.
   let localReview:
@@ -246,6 +221,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
         undefined,
         fixtureDir !== undefined ? 'fixture' : localBaseRef !== undefined ? 'local' : 'github',
       ),
+      ...(protocolStamp !== undefined ? { protocol: protocolStamp } : {}),
       ...(localReview !== undefined && !('error' in localReview)
         ? {
             diffRange: {
@@ -338,6 +314,33 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
   // the pulls/files diff for `compare(lastReviewed..head)`; every failure
   // fails closed to the full PR diff with a named reason in the report.
   const prMetaEarly = await prMetaPromise
+  // The review protocol reads REVIEW.md from the resolved base commit only.
+  // Invalid base policy fails closed before any model call; an unavailable
+  // base degrades to non-base policy and records that provenance honestly.
+  let activeProtocol: ReviewProtocol
+  try {
+    const basePolicy = await loadBaseReviewPolicy({
+      cwd: fixtureDir ?? ctx.cwd,
+      baseSha: prMetaEarly?.baseSha,
+      github:
+        fixtureDir === undefined && localBaseRef === undefined
+          ? { repo: repoName, token: ghToken, ctx }
+          : undefined,
+      exec: deps.exec,
+    })
+    if (basePolicy.status === 'unavailable') {
+      ctx.err(
+        `warning: base REVIEW.md unavailable` +
+          `${basePolicy.baseSha !== undefined ? ` at ${basePolicy.baseSha.slice(0, 12)}` : ''}` +
+          `${basePolicy.detail !== undefined ? ` (${basePolicy.detail})` : ''}; using non-base policy`,
+      )
+    }
+    activeProtocol = resolveEffectiveProtocol(config.review, basePolicy.policy, ctx.env, ctx.err)
+    protocolStamp = stampReviewProtocol(activeProtocol, basePolicy)
+  } catch (e) {
+    reportError(ctx, e, 'code-review policy', 'CONFIG_INVALID')
+    return 1
+  }
   let incremental: CodeReviewReport['incremental']
   let prFiles: PrFile[] | undefined
   if (fixture === undefined && localReview === undefined) {
@@ -442,7 +445,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
   const chunks = plan.map((c) => c.text)
   // U10 — language rubrics from this chunk's paths (empty when disabled).
   const langsForChunk = (i: number) =>
-    config.review.langPacks ? selectLangPacks(plan[i]?.files ?? []) : []
+    activeProtocol.langPacks ? selectLangPacks(plan[i]?.files ?? []) : []
   debug('code-review', `chunks=${chunks.length} files=${files.length}`)
 
   // Ledger hoisted past the try: a review that dies after burning model
@@ -610,9 +613,10 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
             chunk,
             i,
             chunks.length,
-            config.review.profiles,
-            rulesForFiles(config.review.instructions, plan[i]?.files ?? []),
+            activeProtocol.profiles,
+            rulesForFiles(activeProtocol.instructions, plan[i]?.files ?? []),
             langsForChunk(i),
+            activeProtocol.rubric,
           ),
           schema: CODE_REVIEW_SCHEMA,
           provider: config.provider,
@@ -711,9 +715,10 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
             chunk,
             i,
             chunks.length,
-            config.review.profiles,
-            rulesForFiles(config.review.instructions, plan[i]?.files ?? []),
+            activeProtocol.profiles,
+            rulesForFiles(activeProtocol.instructions, plan[i]?.files ?? []),
             langsForChunk(i),
+            activeProtocol.rubric,
           ),
           schema: CODE_REVIEW_SCHEMA,
           kind: 'code',
@@ -738,9 +743,10 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
             chunk,
             i,
             chunks.length,
-            config.review.profiles,
-            rulesForFiles(config.review.instructions, plan[i]?.files ?? []),
+            activeProtocol.profiles,
+            rulesForFiles(activeProtocol.instructions, plan[i]?.files ?? []),
             langsForChunk(i),
+            activeProtocol.rubric,
           ),
           schema: CODE_REVIEW_SCHEMA,
           kind: 'code',
@@ -1356,6 +1362,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       model: lastModel,
       budgetExceeded: ledger.budgetExceeded,
       headBinding,
+      ...(protocolStamp !== undefined ? { protocol: protocolStamp } : {}),
       // U4 — the baseline marker advances only on a completed, uncapped
       // review; skipped and budget-exceeded runs leave it where it was.
       ...(fixture === undefined && !ledger.budgetExceeded && headBinding?.intendedSha !== undefined

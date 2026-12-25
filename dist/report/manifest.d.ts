@@ -1,5 +1,6 @@
 import { type ExecFn } from '../detect.js';
 import type { CallCost } from '../vision/cost.js';
+import type { ReviewProtocolStamp } from '../review/protocol.js';
 /** Whether a report's source can be tied to the intended PR head. */
 type HeadBindingStatus = 'match' | 'mismatch' | 'unknown' | 'not_applicable';
 export type HeadSource = 'github' | 'fixture' | 'local';
@@ -53,6 +54,8 @@ export interface LaneManifest {
     usage: UsageSummary;
     budget: BudgetSummary;
     headBinding: HeadBinding | undefined;
+    /** Effective review protocol and base-policy provenance (review lane only). */
+    protocol?: ReviewProtocolStamp;
     /** Flow-lane replay economics — defined only when the lane produced a run.json. */
     cache: CacheSummary | undefined;
 }

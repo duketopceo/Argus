@@ -40,6 +40,32 @@ describe('renderManifestComment', () => {
     )).toBe(true)
   })
 
+  it('renders a validated protocol diagnostic with base provenance', () => {
+    const manifest = fixtureManifest()
+    manifest.lanes.review.protocol = {
+      schemaVersion: 1,
+      sha256: 'a'.repeat(64),
+      baseStatus: 'loaded',
+      baseFile: 'REVIEW.md',
+      baseSha: 'b'.repeat(40),
+    }
+    const body = renderManifestComment(manifest, meta)
+    expect(body).toContain('- Protocol: aaaaaaaaaaaa (REVIEW.md @ bbbbbbbbbbbb)')
+  })
+
+  it('omits the protocol diagnostic when the hash is not canonical lowercase hex', () => {
+    const manifest = fixtureManifest()
+    manifest.lanes.review.protocol = {
+      schemaVersion: 1,
+      sha256: 'A'.repeat(64),
+      baseStatus: 'loaded',
+      baseFile: 'REVIEW.md',
+      baseSha: 'b'.repeat(40),
+    }
+    const body = renderManifestComment(manifest, meta)
+    expect(body).not.toContain('Protocol:')
+  })
+
   it('renders unselected lanes as skipped rows in canonical position', () => {
     const manifest = fixtureManifest()
     manifest.lanes.app.selected = false

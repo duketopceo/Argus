@@ -63,11 +63,11 @@ inputs:
     default: ''
     required: false
   review-profiles:
-    description: "Optional comma-separated review lenses appended to the review prompt: security, perf, debloat (e.g. 'security,perf'). Wins over the checkout's config review.profiles."
+    description: "Optional comma-separated review lenses appended to the review prompt: security, perf, debloat (e.g. 'security,perf'). Wins over base REVIEW.md profiles and the checkout's config review.profiles."
     default: ''
     required: false
   review-instructions:
-    description: 'Optional JSON array of {"glob", "rule"} per-path review rules resolved per chunk (e.g. [{"glob":"db/**","rule":"Check migration reversibility"}]). Wins over the checkout''s config review.instructions.'
+    description: 'Optional JSON array of {"glob", "rule"} per-path review rules resolved per chunk (e.g. [{"glob":"db/**","rule":"Check migration reversibility"}]). Wins over base REVIEW.md rules and the checkout''s config review.instructions.'
     default: ''
     required: false
   install-consumer-dependencies:

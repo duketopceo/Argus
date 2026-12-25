@@ -648,10 +648,27 @@ function spendFold(manifest, report, codeReview) {
   return body
 }
 
+function protocolDiagnostic(protocol) {
+  if (!protocol || typeof protocol !== 'object') return undefined
+  if (typeof protocol.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(protocol.sha256)) return undefined
+  const base =
+    typeof protocol.baseSha === 'string' && /^[0-9a-f]{7,40}$/i.test(protocol.baseSha)
+      ? protocol.baseSha.slice(0, 12)
+      : undefined
+  let provenance
+  if (protocol.baseStatus === 'loaded' && base) provenance = `REVIEW.md @ ${base}`
+  else if (protocol.baseStatus === 'absent' && base) provenance = `REVIEW.md absent @ ${base}`
+  else if (protocol.baseStatus === 'unavailable') provenance = `REVIEW.md unavailable${base ? ` @ ${base}` : ''}`
+  else if (base) provenance = `base @ ${base}`
+  return `Protocol: ${protocol.sha256.slice(0, 12)}${provenance ? ` (${provenance})` : ''}`
+}
+
 function diagnosticsFold(manifest, report, codeReview) {
   const items = []
   const binding = manifest?.lanes?.review?.headBinding ?? (codeReview && !codeReview.skipped ? codeReview.headBinding : undefined)
   if (binding) items.push(`Head binding: ${cell(binding.status)}, ${cell(binding.detail)}`)
+  const protocol = protocolDiagnostic(manifest?.lanes?.review?.protocol ?? codeReview?.protocol)
+  if (protocol) items.push(protocol)
   if (codeReview && !codeReview.skipped) {
     const sc = codeReview.scope
     if (sc && sc.excludedFiles > 0) {

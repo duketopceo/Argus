@@ -670,6 +670,48 @@ describe('sticky review top block (U4)', () => {
     expect(diagnostics).toContain('dist/a.js')
   })
 
+  it('states protocol hash and base provenance in Diagnostics', () => {
+    const cr = review({
+      protocol: {
+        schemaVersion: 1,
+        sha256: 'a'.repeat(64),
+        baseStatus: 'loaded',
+        baseFile: 'REVIEW.md',
+        baseSha: 'b'.repeat(40),
+      },
+    })
+    const body = renderReviewOnlyBody(cr, 'https://github.com/run/1', false, undefined)
+    const diagnostics = body.slice(body.indexOf('<summary>Diagnostics</summary>'))
+    expect(diagnostics).toContain('Protocol: aaaaaaaaaaaa (REVIEW.md @ bbbbbbbbbbbb)')
+
+    const manifest = fixtureManifest()
+    manifest.lanes.review.protocol = {
+      schemaVersion: 1,
+      sha256: 'c'.repeat(64),
+      baseStatus: 'absent',
+      baseSha: 'd'.repeat(40),
+    }
+    const manifestBody = renderManifestBody(manifest, undefined, 'https://github.com/run/1')
+    const manifestDiagnostics = manifestBody.slice(
+      manifestBody.indexOf('<summary>Diagnostics</summary>'),
+    )
+    expect(manifestDiagnostics).toContain('Protocol: cccccccccccc (REVIEW.md absent @ dddddddddddd)')
+  })
+
+  it('omits a protocol diagnostic whose hash is malformed', () => {
+    const cr = review({
+      protocol: {
+        schemaVersion: 1,
+        sha256: 'not-a-sha',
+        baseStatus: 'loaded',
+        baseFile: 'REVIEW.md',
+        baseSha: 'b'.repeat(40),
+      },
+    })
+    const body = renderReviewOnlyBody(cr, 'https://github.com/run/1', false, undefined)
+    expect(body).not.toContain('Protocol:')
+  })
+
   it('states dropped findings and reasons in Diagnostics', () => {
     const cr = review({
       validation: { dropped: 3, byReason: { file_not_in_diff: 2, line_outside_diff: 1 }, examples: [] },

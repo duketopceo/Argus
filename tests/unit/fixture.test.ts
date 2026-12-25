@@ -599,6 +599,82 @@ describe('code-review --fixture', () => {
     expect(report.walkthrough).toBeUndefined()
   })
 
+  it('uses base REVIEW.md policy and records protocol provenance', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'argus-fix-'))
+    materializeFixture(
+      repo,
+      {
+        'src/a.ts': 'export const a = 1\n',
+        'REVIEW.md':
+          'profiles: security\n## Rules\n- `src/**`: base rule\n## Rubric\nBase rubric text.\n',
+      },
+      {
+        'src/a.ts': 'export const a = 2\n',
+        'REVIEW.md':
+          'profiles: debloat\n## Rules\n- `src/**`: head rule\n## Rubric\nHead rubric text.\n',
+      },
+    )
+    const cwd = await mkdtemp(join(tmpdir(), 'argus-fix-cwd-'))
+    const reportDir = join(cwd, 'report')
+    const client = new StubClient([
+      { content: JSON.stringify({ summary: 'ok', verdict: 'pass', findings: [] }) },
+    ])
+    const code = await main(['code-review', '--fixture', repo, '--report-dir', reportDir], {
+      cwd,
+      env: { ...MIN_ENV, OPENROUTER_API_KEY: 'test-key' },
+      out: () => {},
+      err: () => {},
+      createClient: () => client,
+    })
+    expect(code).toBe(0)
+    const prompt = client.calls[0]?.messages[1]?.content[0]
+    const text = prompt?.type === 'text' ? prompt.text : ''
+    const policyText = text.slice(text.indexOf('Active review lenses:'))
+    expect(policyText).toContain('Security lens')
+    expect(policyText).toContain('base rule')
+    expect(policyText).toContain('Base rubric text.')
+    expect(policyText).not.toContain('head rule')
+    expect(policyText).not.toContain('Head rubric text.')
+    expect(policyText).not.toContain('Debloat lens')
+    const report = JSON.parse(await readFile(join(reportDir, 'code-review.json'), 'utf8'))
+    expect(report.protocol).toMatchObject({
+      schemaVersion: 1,
+      baseStatus: 'loaded',
+      baseFile: 'REVIEW.md',
+    })
+    expect(report.protocol.sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(report.protocol.baseSha).toMatch(/^[0-9a-f]{40}$/)
+  })
+
+  it('fails closed before model calls when the base REVIEW.md is invalid', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'argus-fix-'))
+    materializeFixture(
+      repo,
+      {
+        'src/a.ts': 'export const a = 1\n',
+        'REVIEW.md': 'profiles: not-a-lens\n',
+      },
+      {
+        'src/a.ts': 'export const a = 2\n',
+        'REVIEW.md': 'profiles: security\n',
+      },
+    )
+    const cwd = await mkdtemp(join(tmpdir(), 'argus-fix-cwd-'))
+    const reportDir = join(cwd, 'report')
+    const err: string[] = []
+    const client = new StubClient([])
+    const code = await main(['code-review', '--fixture', repo, '--report-dir', reportDir], {
+      cwd,
+      env: { ...MIN_ENV, OPENROUTER_API_KEY: 'test-key' },
+      out: () => {},
+      err: (line) => err.push(line),
+      createClient: () => client,
+    })
+    expect(code).toBe(1)
+    expect(client.calls).toHaveLength(0)
+    expect(err.join('\n')).toContain('unknown review profile')
+  })
+
   it('fixture diff produces deterministic secret candidates', async () => {
     const repo = await mkdtemp(join(tmpdir(), 'argus-fix-'))
     materializeFixture(repo, {}, { 'cfg.env': `${SECRET_LITERAL}\n` })

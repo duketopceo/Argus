@@ -421,6 +421,35 @@ function fold(lines: string[], title: string, body: string[]): void {
   lines.push('</details>', '')
 }
 
+const PROTOCOL_SHA_RE = /^[0-9a-f]{64}$/
+const PROTOCOL_BASE_RE = /^[0-9a-f]{7,40}$/i
+
+function protocolDiagnostic(protocol: unknown): string | undefined {
+  if (protocol === null || typeof protocol !== 'object') return undefined
+  const p = protocol as {
+    sha256?: unknown
+    baseStatus?: unknown
+    baseSha?: unknown
+  }
+  if (typeof p.sha256 !== 'string' || !PROTOCOL_SHA_RE.test(p.sha256)) return undefined
+  const base =
+    typeof p.baseSha === 'string' && PROTOCOL_BASE_RE.test(p.baseSha)
+      ? p.baseSha.slice(0, 12)
+      : undefined
+  const status = p.baseStatus
+  const provenance =
+    status === 'loaded' && base !== undefined
+      ? `REVIEW.md @ ${base}`
+      : status === 'absent' && base !== undefined
+        ? `REVIEW.md absent @ ${base}`
+        : status === 'unavailable'
+          ? `REVIEW.md unavailable${base !== undefined ? ` @ ${base}` : ''}`
+          : base !== undefined
+            ? `base @ ${base}`
+            : undefined
+  return `Protocol: ${p.sha256.slice(0, 12)}${provenance !== undefined ? ` (${provenance})` : ''}`
+}
+
 const ALL_LANES: LaneId[] = ['review', 'flow', 'app', 'a0']
 
 export function manifestDuration(m: RunManifest): number | undefined {
@@ -538,6 +567,8 @@ export function renderManifestComment(manifest: RunManifest, meta: CommentMeta):
   if (view.headBinding !== undefined) {
     diagnostics.push(`- Head binding: ${cell(view.headBinding.status)}, ${cell(view.headBinding.detail)}`)
   }
+  const protocol = protocolDiagnostic(manifest.lanes.review?.protocol)
+  if (protocol !== undefined) diagnostics.push(`- ${protocol}`)
   fold(lines, 'Diagnostics', diagnostics)
 
   lines.push(footer(meta), '')
