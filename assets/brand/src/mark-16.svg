@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
   <title>argus</title>
-  <path d="M19.9 3.6A0.5 0.5 0 0 1 20.4 4.1L20.4 12A8.4 8.4 0 1 1 12 3.6Z" stroke="currentColor" stroke-width="2.75" stroke-linejoin="round"/>
-  <circle cx="13.414" cy="10.586" r="3.4" fill="currentColor"/>
+  <path d="M3.168 13.104C5.652 8.412 8.964 6.618 12.276 6.618c3.45 0 6.21 1.656 8.556 4.416-2.07 4.83-5.244 6.348-8.832 6.348-3.726 0-6.486-1.38-8.832-4.278Z" stroke="currentColor" stroke-width="2.35" stroke-linejoin="round"/>
+  <circle cx="12.483" cy="12.069" r="3.864" stroke="currentColor" stroke-width="1.95"/>
+  <circle cx="13.104" cy="11.586" r="1.95" fill="currentColor"/>
 </svg>

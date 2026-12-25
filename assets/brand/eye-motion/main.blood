@@ -1,0 +1,105 @@
+namespace eye_motion
+
+const LOOP_MS: u64 = 7200
+
+struct GlanceKey {
+    from: i64
+    to: i64
+    x: f64
+    y: f64
+}
+
+struct BlinkKey {
+    from: i64
+    to: i64
+    scale: f64
+}
+
+fn glance_keys() -> Vec<GlanceKey> {
+    [
+        GlanceKey { from: 0, to: 24, x: 0.0, y: 0.0 },
+        GlanceKey { from: 26, to: 35, x: -0.85, y: 0.12 },
+        GlanceKey { from: 37, to: 54, x: 0.82, y: -0.10 },
+        GlanceKey { from: 57, to: 100, x: 0.0, y: 0.0 },
+    ]
+}
+
+fn blink_keys() -> Vec<BlinkKey> {
+    [
+        BlinkKey { from: 0, to: 79, scale: 1.0 },
+        BlinkKey { from: 80, to: 81, scale: 0.12 },
+        BlinkKey { from: 82, to: 100, scale: 1.0 },
+    ]
+}
+
+/// Gaze offset in 24-unit mark coordinates at a point of the loop, 0..100 percent.
+pub fn glance_at(percent: i64) -> (f64, f64) {
+    for key in glance_keys() {
+        if percent >= key.from && percent <= key.to {
+            return (key.x, key.y)
+        }
+    }
+    (0.0, 0.0)
+}
+
+/// Vertical eye scale at a point of the loop, 0..100 percent. 0.12 is a blink.
+pub fn blink_at(percent: i64) -> f64 {
+    for key in blink_keys() {
+        if percent >= key.from && percent <= key.to {
+            return key.scale
+        }
+    }
+    1.0
+}
+
+fn push_range(mut out: std.bytes.Bytes, from: i64, to: i64) {
+    out.push_i64(from)
+    out.push_str("%,")
+    out.push_i64(to)
+}
+
+fn write_glance_keyframes(mut out: std.bytes.Bytes) {
+    out.push_str("@keyframes argus-eye-glance{")
+    for key in glance_keys() {
+        push_range(mut out, key.from, key.to)
+        out.push_str("%{transform:translate(")
+        out.push_str(std.text.show(key.x))
+        out.push_str("px,")
+        out.push_str(std.text.show(key.y))
+        out.push_str("px)}")
+    }
+    out.push_byte('}')
+}
+
+fn write_blink_keyframes(mut out: std.bytes.Bytes) {
+    out.push_str("@keyframes argus-eye-blink{")
+    for key in blink_keys() {
+        push_range(mut out, key.from, key.to)
+        out.push_str("%{transform:scaleY(")
+        out.push_str(std.text.show(key.scale))
+        out.push_str(")}")
+    }
+    out.push_byte('}')
+}
+
+pub fn css() -> str {
+    let out = std.bytes.Bytes.new()
+    let seconds: f64 = LOOP_MS.to_f64() / 1000.0
+    out.push_str(".argus-eye__glance{animation:argus-eye-glance ")
+    out.push_str(std.text.show(seconds))
+    out.push_str("s ease-in-out infinite}")
+    out.push_str(".argus-eye__blink{transform-box:view-box;transform-origin:12px 12px;animation:argus-eye-blink ")
+    out.push_str(std.text.show(seconds))
+    out.push_str("s ease-in-out infinite}")
+    write_glance_keyframes(mut out)
+    write_blink_keyframes(mut out)
+    out.push_str("@media (prefers-reduced-motion:reduce){.argus-eye__glance,.argus-eye__blink{animation:none}}")
+    out.to_str() ?? ""
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let out = std.bytes.Bytes.new()
+    out.push_str(css())
+    out.push_byte('\n')
+    try { std.sys.Stdio.write_out(out.view_of())?; 0 } catch { std.sys.IoError { .. } => 1 }
+}

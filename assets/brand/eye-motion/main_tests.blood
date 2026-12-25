@@ -1,0 +1,30 @@
+namespace eye_motion
+
+test "the loop is 7.2 seconds" {
+    assert css().contains("animation:argus-eye-glance 7.2s ease-in-out infinite")
+    assert css().contains("animation:argus-eye-blink 7.2s ease-in-out infinite")
+}
+
+test "the gaze rests, glances left, glances right, then rests" {
+    assert glance_at(0) == (0.0, 0.0)
+    assert glance_at(30) == (-0.85, 0.12)
+    assert glance_at(45) == (0.82, -0.10)
+    assert glance_at(70) == (0.0, 0.0)
+}
+
+test "the blink shuts briefly and reopens" {
+    assert blink_at(10) == 1.0
+    assert blink_at(80) == 0.12
+    assert blink_at(81) == 0.12
+    assert blink_at(90) == 1.0
+}
+
+test "the CSS names the motion and stills it under reduced motion" {
+    let out = css()
+    assert out.contains("0%,24%{transform:translate(0.0px,0.0px)}")
+    assert out.contains("@keyframes argus-eye-glance{")
+    assert out.contains("@keyframes argus-eye-blink{")
+    assert out.contains("-0.85px,0.12px")
+    assert out.contains("0.82px,-0.1px")
+    assert out.contains("@media (prefers-reduced-motion:reduce){.argus-eye__glance,.argus-eye__blink{animation:none}}")
+}

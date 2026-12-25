@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="91.667 -22.333 4156.667 866.333" fill="none">
   <title>argus</title>
   <g transform="translate(0 -114) scale(36.667)">
-    <path d="M20 3.5A0.5 0.5 0 0 1 20.5 4L20.5 12A8.5 8.5 0 1 1 12 3.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-    <circle cx="12.636" cy="11.364" r="4.25" stroke="currentColor" stroke-width="2"/>
-    <circle cx="13.344" cy="10.656" r="1.9" fill="currentColor"/>
+    <path d="M3.168 13.104C5.652 8.412 8.964 6.618 12.276 6.618c3.45 0 6.21 1.656 8.556 4.416-2.07 4.83-5.244 6.348-8.832 6.348-3.726 0-6.486-1.38-8.832-4.278Z" stroke="currentColor" stroke-width="2.15" stroke-linejoin="round"/>
+    <circle cx="12.483" cy="12.069" r="3.864" stroke="currentColor" stroke-width="1.9"/>
+    <circle cx="13.104" cy="11.586" r="1.85" fill="currentColor"/>
   </g>
   <g transform="translate(1113.333 626) scale(1 -1)" fill="currentColor">
     <path transform="translate(0 0)" d="M431 380V272L297 250Q262 244 243 224Q225 204 225 171Q225 140 245 121Q265 102 299 102Q332 102 359 119Q387 136 403 164Q420 193 420 227V400Q420 449 393 477Q366 505 319 505Q285 505 258 492Q232 480 215 455Q198 431 190 397H61Q65 468 99 519Q132 570 189 598Q246 625 321 625Q433 625 493 569Q553 513 553 407V0H420V54H386Q369 20 338 3Q307 -15 258 -15Q207 -15 168 7Q130 29 108 68Q86 107 86 158Q86 238 133 288Q181 338 270 353Z"/>
