@@ -20,7 +20,7 @@ import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-// The Ocellus verdict vocabulary has one action-side copy (KTD2), in the
+// The Ocellus verdict vocabulary has one action-side copy, in the
 // sticky-comment module; this lane reuses it rather than keeping a third.
 import sticky from './sticky-comment.cjs'
 

@@ -28,7 +28,7 @@ export interface ScaffoldOptions {
 }
 
 function initConfig(a0Host: string | undefined): string {
-  // R19 — a detected Agent Zero host earns a labeled suggestion, never an
+  // A detected Agent Zero host earns a labeled suggestion, never an
   // enabled lane: `verify --a0` is explicit opt-in per run, and completed
   // delegations cap at inconclusive (self-reported evidence).
   const a0Block =

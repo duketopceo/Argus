@@ -3,10 +3,10 @@ import { redact } from './redact.js'
 export { redact } from './redact.js'
 
 /**
- * Minimal permissions for the onboarding App (plan KTD4). `metadata: read` is
+ * Minimal permissions for the onboarding App. `metadata: read` is
  * implicit on every installation token; `workflows: write` exists solely
  * because the onboarding PR writes under .github/workflows/. No secrets,
- * actions, checks or administration. Phase 3 checks live in a separate App.
+ * actions, checks or administration. Checks live in a separate App.
  */
 export const INSTALLATION_PERMISSIONS = {
   metadata: 'read',

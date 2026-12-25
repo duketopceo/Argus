@@ -17,7 +17,7 @@ export interface WebhookEvent {
 
 export interface WebhookDeps {
   replay?: ReplayGuard
-  /** Called only after signature, replay and JSON checks pass. U6 plugs in here. */
+  /** Called only after signature, replay and JSON checks pass. Onboarding plugs in here. */
   onEvent?: (e: WebhookEvent) => Promise<void>
 }
 

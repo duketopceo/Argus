@@ -12,7 +12,7 @@ type ContentPart = TextContentPart | ImageContentPart;
 export interface Message {
     role: 'user' | 'system' | 'assistant' | 'tool';
     content: ContentPart[];
-    /** Assistant-outbound tool calls (U9 repo-context tools). */
+    /** Assistant-outbound tool calls (repo-context tools). */
     toolCalls?: {
         id: string;
         name: string;
@@ -27,7 +27,7 @@ export interface JsonSchema {
     strict?: boolean;
 }
 /**
- * A read-only tool the model may call mid-completion (U9). `run` executes
+ * A read-only tool the model may call mid-completion. `run` executes
  * the call and returns the text the model sees — implementers gate and
  * bound the read; this client only routes.
  */
@@ -124,7 +124,7 @@ export declare class OpenRouterClient {
         model: string;
     }>;
     /**
-     * Opt-in tool-call loop (U9): like `complete` — same candidate escalation,
+     * Opt-in tool-call loop: like `complete` — same candidate escalation,
      * per-request timeout and onCall tap — but when the model answers with
      * `tool_calls` the caller's `execute` runs them and the results feed back
      * as `role: 'tool'` messages. Bounded by `maxRounds`; `canSpend` is checked

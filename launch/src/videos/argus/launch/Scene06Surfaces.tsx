@@ -14,7 +14,7 @@ import {useSquare} from '../../../core/Stage';
 
 /**
  * Scene 06 — Surface montage (360f = 6s).
- * Three hard cuts in place — evidence report (real U14 render), terminal
+ * Three hard cuts in place — evidence report (real render), terminal
  * verify capture, PR comment plate (same DOM grammar as S3). Same frame
  * position each cut: the plate is the match.
  * Kinetic: "One witness, every surface."

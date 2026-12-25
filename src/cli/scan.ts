@@ -88,7 +88,7 @@ function buildScanMessages(patchText: string, chunkIndex: number, totalChunks: n
 
 
 /**
- * `argus scan` — U7 audit mode. Deterministic rules + secrets over a
+ * `argus scan` — audit mode. Deterministic rules + secrets over a
  * synthesized tree diff (or `git diff <base>`), optional model pass under
  * the same exclusion contract, standalone scan-report.json.
  */

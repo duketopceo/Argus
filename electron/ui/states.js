@@ -1,4 +1,4 @@
-// Desk panel data states (plan U13, R20). Every panel follows one diagram:
+// Desk panel data states. Every panel follows one diagram:
 //
 //   Loading -> Ready | Empty | Error (bridge rejects)
 //   Ready   -> Partial (a source fails: gh missing, corrupt manifest)

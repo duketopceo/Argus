@@ -31,7 +31,7 @@ export interface VisionClient {
         deadlineMs: number;
     }): Promise<BatchItemResult[]>;
     /**
-     * Optional bounded tool-call loop (U9): the model may answer rounds with
+     * Optional bounded tool-call loop: the model may answer rounds with
      * `tool_calls`; `execute` runs them and results feed back. Absent → the
      * caller falls back to plain `complete`.
      */
@@ -126,10 +126,10 @@ export declare class Engine {
     record(instruction: string, uiApi?: UiDriverApi, options?: RecordOptions): Promise<RunResult>;
     replay(flow: FlowCache, options?: ReplayOptions): Promise<RunResult>;
     /**
-     * Resolve a single element for the `td.find()` DSL (R13). When `cached` is
-     * provided and still resolves locally, this costs zero vision calls (R2);
+     * Resolve a single element for the `td.find()` DSL. When `cached` is
+     * provided and still resolves locally, this costs zero vision calls;
      * otherwise it grounds (or heals) via the model and returns a fresh
-     * fingerprint (R4). The returned point is the viewport-pixel click target.
+     * fingerprint. The returned point is the viewport-pixel click target.
      */
     locate(instruction: string, cached?: FingerprintRecord): Promise<LocateResult>;
     /**

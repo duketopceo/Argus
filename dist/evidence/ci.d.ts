@@ -69,7 +69,7 @@ export declare function ghWrite(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url
 }>;
 /**
  * PR metadata for the evidence + probe lanes — the head SHA check-runs attach
- * to, plus the fork/association/label signals the sandbox fork gate (KTD5)
+ * to, plus the fork/association/label signals the sandbox fork gate
  * evaluates. One `/pulls/{pr}` request; undefined when the request fails.
  */
 export declare function fetchPrMeta(repo: string, pr: string, token: string, ctx: Ctx): Promise<PrMeta | undefined>;
@@ -86,7 +86,7 @@ export interface CompareFilesResult {
     }[];
 }
 /**
- * `GET /compare/{base}...{head}` — U4 incremental review needs both the
+ * `GET /compare/{base}...{head}` — incremental review needs both the
  * ancestry verdict (`status`) and the per-file patches for the range.
  * `files` paginates like pulls/files; a page short of `per_page` ends the
  * walk. undefined means the compare itself failed (shallow clone, SHA not
@@ -95,7 +95,7 @@ export interface CompareFilesResult {
 export declare function fetchCompare(repo: string, base: string, head: string, token: string, ctx: Ctx): Promise<CompareFilesResult | undefined>;
 /**
  * Whether an Argus commit status exists on `sha` — the API-verifiable half
- * of the U4 baseline check. A stored SHA in a sticky comment is attacker-
+ * of the incremental baseline check. A stored SHA in a sticky comment is attacker-
  * editable, so it is honored only when the repo's own Argus run is on record
  * for that commit (writing a status needs `statuses: write`; a same-repo
  * author who can forge it can already push unreviewed commits).

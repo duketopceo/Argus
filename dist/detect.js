@@ -61,7 +61,7 @@ export const defaultExec = (cmd, args, timeoutMs, env, opts) => new Promise((res
 /**
  * The only environment keys an Agent Zero child process may inherit.
  * Provider keys, GitHub tokens, `ARGUS_*`, and npm auth variables never
- * propagate (R12) — the child is a remote agent harness, not an extension
+ * propagate — the child is a remote agent harness, not an extension
  * of this process's trust. Lives here (not in executor/a0.ts) because every
  * `a0` spawn — delegation, the lane's `--version` preflight, and init's
  * environment probe — must use it or the contract leaks.

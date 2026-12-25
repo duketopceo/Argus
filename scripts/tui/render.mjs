@@ -1,4 +1,4 @@
-// Pure frame rendering for `npm run watch` (DESIGN.md 7.5, plan U12/R17).
+// Pure frame rendering for `npm run watch` (DESIGN.md 7.5).
 // renderFrame(model, opts) returns the frame as an array of lines that never
 // exceed `cols` cells and never exceed `rows` lines, with the key footer on
 // the last row. No I/O here: watch.mjs owns collecting, keys and the screen.

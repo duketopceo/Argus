@@ -8,10 +8,10 @@ import { isTestFile } from '../evidence/link.js';
 import { buildProbeMessages, parseProbe, probeImportsSafe, PROBE_CONTENT_CAP, PROBE_SCHEMA, } from './author.js';
 import { detectHarness } from './harness.js';
 import { checkSandboxPaths, dockerAvailable, resolveSandboxImage, runProbeInSandbox, SANDBOX_OUTPUT_CAP, SCRATCH_DIR_NAME, stripControlChars, sandboxLimits, } from '../executor/sandbox.js';
-/** U9 — below this confidence the triage area signal is ignored. */
+/** Below this confidence the triage area signal is ignored. */
 const MIN_AREA_CONFIDENCE = 0.5;
 /**
- * U9 triage-informed ordering: a finding's file path "hits" the flagged
+ * Triage-informed ordering: a finding's file path "hits" the flagged
  * risk area when a path segment equals the area token or starts with
  * it at a camelCase/digit boundary — `src/auth/session.ts` and
  * `dataStore.ts` hit auth/data, while `author.ts` and `database.ts`
@@ -34,7 +34,7 @@ export function selectProbeTargets(findings, severityGates, maxProbes, triageAre
         f.file !== undefined &&
         isSafeRepoPath(f.file) &&
         severityGates.includes(f.severity ?? ''));
-    // U9 — a confident triage top_risk_area reorders candidates so probes
+    // A confident triage top_risk_area reorders candidates so probes
     // prefer the flagged subsystem. Stable sort keeps the original order
     // within each group; probe count/gates/verdict are unchanged.
     if (triageArea !== undefined && triageArea.confidence >= MIN_AREA_CONFIDENCE) {
@@ -295,7 +295,7 @@ export async function runProbeLane(findings, o) {
         for (let i = 0; i < targets.length; i++) {
             const target = targets[i];
             // Authoring stops at the budget edge but must NOT flag the ledger —
-            // `budgetExceeded` flips the review verdict, and KTD8 pins the lane
+            // `budgetExceeded` flips the review verdict, and the probe lane is pinned
             // to never change verdict. The spend still records on the ledger.
             if (o.budgetUsd !== undefined && o.ledger.visionCostUsd >= o.budgetUsd) {
                 log('probes: authoring budget reached — remaining findings stay not_exercised');

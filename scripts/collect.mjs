@@ -40,7 +40,7 @@ export function ghSourceState(err) {
 }
 
 // --- run-manifest layer ----------------------------------------------------
-// The manifest is the shared evidence contract for every surface (R15–R18):
+// The manifest is the shared evidence contract for every surface:
 // the dashboard workspace and the TUI pane render these sanitized records,
 // and the comment renderer renders the same fields from the same file.
 // A corrupt or half-written manifest degrades to the last valid run —
@@ -260,7 +260,7 @@ async function readManifest(path, vm) {
 
 // When the view-model is importable the collector projects each manifest to
 // the shared RunView — the TUI and dashboard then render view.lanes/
-// view.statusIcon directly instead of re-deriving the contract (R15/R17).
+// view.statusIcon directly instead of re-deriving the contract.
 // Absent on a stale build; both surfaces keep a raw-record fallback.
 function withView(manifest, vm) {
   if (vm?.manifestToRunView === undefined) return manifest
@@ -277,7 +277,7 @@ const _archiveCache = new Map()
 
 // Flow-lane before/after screenshots: `before.png` and `after.png` beside
 // the lane's report file, inside the report dir. The desk loads them through
-// its `report/` path (KTD9 bridge), so only report-dir-relative paths leave
+// its `report/` path (bridge), so only report-dir-relative paths leave
 // here, never absolute ones.
 function withScreenshots(run, reportDir, root) {
   const flow = run?.lanes?.flow

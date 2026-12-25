@@ -34,12 +34,12 @@ import {
 } from '../executor/sandbox.js'
 
 /**
- * The B.2 probe lane (U4). Called after `linkFindings` inside `code-review`.
+ * The probe lane. Called after `linkFindings` inside `code-review`.
  * Selects `not_exercised` blocking-severity findings, authors one probe each,
  * runs it in the sandbox against head AND a merge-base worktree, and upgrades
- * evidence to `reproduced` only on fail-head ∧ clean-base (KTD6). Everything
+ * evidence to `reproduced` only on fail-head ∧ clean-base. Everything
  * else leaves the finding untouched — additive evidence only, never a new
- * failure surface (KTD8): every error path degrades to a probe record or a
+ * failure surface: every error path degrades to a probe record or a
  * debug note, and the queue never changes verdict, ok, or exit code.
  *
  * Trust note: for `pull_request` events the config file ships in the PR's
@@ -112,7 +112,7 @@ export interface ProbeLaneOptions {
   /** Configured blocking severities — the queue only admits those. */
   severityGates: string[]
   index: RepoIndex | undefined
-  /** U9 — triage top_risk_area; advisory reorder of probe candidates. */
+  /** Triage top_risk_area; advisory reorder of probe candidates. */
   triageArea?: TriageAreaSignal | undefined
   /** Report sink — authored probe CallCosts are pushed here for the report. */
   calls?: CallCost[] | undefined
@@ -122,11 +122,11 @@ export interface ProbeLaneOptions {
   host?: GitHost | undefined
 }
 
-/** U9 — below this confidence the triage area signal is ignored. */
+/** Below this confidence the triage area signal is ignored. */
 const MIN_AREA_CONFIDENCE = 0.5
 
 /**
- * U9 triage-informed ordering: a finding's file path "hits" the flagged
+ * Triage-informed ordering: a finding's file path "hits" the flagged
  * risk area when a path segment equals the area token or starts with
  * it at a camelCase/digit boundary — `src/auth/session.ts` and
  * `dataStore.ts` hit auth/data, while `author.ts` and `database.ts`
@@ -156,7 +156,7 @@ export function selectProbeTargets(
       isSafeRepoPath(f.file) &&
       severityGates.includes(f.severity ?? ''),
   )
-  // U9 — a confident triage top_risk_area reorders candidates so probes
+  // A confident triage top_risk_area reorders candidates so probes
   // prefer the flagged subsystem. Stable sort keeps the original order
   // within each group; probe count/gates/verdict are unchanged.
   if (triageArea !== undefined && triageArea.confidence >= MIN_AREA_CONFIDENCE) {
@@ -470,7 +470,7 @@ export async function runProbeLane(
     for (let i = 0; i < targets.length; i++) {
       const target = targets[i] as LinkedFinding
       // Authoring stops at the budget edge but must NOT flag the ledger —
-      // `budgetExceeded` flips the review verdict, and KTD8 pins the lane
+      // `budgetExceeded` flips the review verdict, and the probe lane is pinned
       // to never change verdict. The spend still records on the ledger.
       if (o.budgetUsd !== undefined && o.ledger.visionCostUsd >= o.budgetUsd) {
         log('probes: authoring budget reached — remaining findings stay not_exercised')

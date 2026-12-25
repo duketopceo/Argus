@@ -216,7 +216,7 @@ export function resolveNitsInline(env, config) {
     return config.review.nitsInline;
 }
 /**
- * U6 — validate `review.instructions` entries. Throws naming the entry:
+ * Validate `review.instructions` entries. Throws naming the entry:
  * a mistyped glob that silently deadens a rule is worse than failing the
  * config load (same contract as `review.requestTimeoutMs`). Shared by the
  * ARGUS_REVIEW_INSTRUCTIONS env path, which catches and warns instead.
@@ -237,7 +237,7 @@ export function parseInstructions(raw) {
     });
 }
 /**
- * U8 — validate `review.rules` ids against the registry. Unknown ids throw
+ * Validate `review.rules` ids against the registry. Unknown ids throw
  * naming the entry: a typo silently deadening a detection rule is worse
  * than failing the config load (same contract as `review.instructions`).
  */
@@ -349,7 +349,7 @@ export function resolveConfig(input = {}) {
         if (bad !== undefined)
             throw new Error(`review.${bad}`);
     }
-    // U2 — generation bounds degrade like every other knob: enabled only on
+    // Generation bounds degrade like every other knob: enabled only on
     // a literal true, maxSpecs positive-int capped at the authoring-schema
     // ceiling (GEN_SCHEMA_MAX in src/probe/generate.ts), budgetUsd only a
     // positive finite share. `review` is not on the untrusted allowlist, so
@@ -561,8 +561,8 @@ export async function loadConfig(cwd, opts) {
     return finish();
 }
 /**
- * Provider slugs the harness recognizes for `provider.only/ignore/order`
- * (KTD4). Unknown slugs warn but do not fail — OpenRouter's catalog changes
+ * Provider slugs the harness recognizes for `provider.only/ignore/order`.
+ * Unknown slugs warn but do not fail — OpenRouter's catalog changes
  * faster than this list, so validation is fail-open by design.
  */
 export const KNOWN_PROVIDER_SLUGS = new Set([

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Seed the README demo flow cache with zero model calls (plan R32, Q7).
+// Seed the README demo flow cache with zero model calls.
 //
 // Run by `scripts/demo-record.mjs --seed` inside the staged demo project and
 // the same clean environment the casts record in (HOME, fonts, browsers), so
@@ -26,7 +26,7 @@ if (!cliPath || !flowName || !buttonSelector) {
   process.exit(2)
 }
 if (process.env.OPENROUTER_API_KEY !== undefined) {
-  console.error('demo-seed: refusing to run with OPENROUTER_API_KEY set (plan R32)')
+  console.error('demo-seed: refusing to run with OPENROUTER_API_KEY set')
   process.exit(3)
 }
 

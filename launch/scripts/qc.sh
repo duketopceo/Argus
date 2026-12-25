@@ -23,7 +23,7 @@ awk -v d="$dur" 'BEGIN{exit !(d<140)}' && echo "PASS duration: ${dur}s" || { ech
 w=$(probe width); h=$(probe height)
 echo "INFO geometry: ${w}x${h}"
 
-# Audio: silent-first is valid (Q11 foley-only). If a stream exists, measure.
+# Audio: silent-first is valid (foley only). If a stream exists, measure.
 if ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$f" | grep -q .; then
   echo "INFO audio present — loudnorm analysis (target -14 LUFS / -1 dBTP):"
   ffmpeg -nostats -i "$f" -af loudnorm=I=-14:TP=-1:LRA=11:print_format=summary -f null - 2>&1 | tail -12

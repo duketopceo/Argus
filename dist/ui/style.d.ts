@@ -1,6 +1,6 @@
 import type { LaneStatus } from '../report/manifest.js';
 /**
- * TTY-aware terminal styler (plan KTD5, DESIGN.md 7.7). No dependency: SGR
+ * TTY-aware terminal styler (DESIGN.md 7.7). No dependency: SGR
  * codes come from the ANSI-16 map that scripts/build-tokens.mjs writes to
  * assets/brand/ansi.json. That file is not shipped in the npm package, so
  * the codes are copied here and a unit test pins them to it.

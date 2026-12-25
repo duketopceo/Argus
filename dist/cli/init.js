@@ -160,7 +160,7 @@ export async function cmdInit(args, ctx, deps) {
     ctx.out(`    models        vision ${dm.model} (docs/models.md)`);
     ctx.out(`                  code ${dm.code_model}`);
     ctx.out(`                  escalation ${dm.escalation_model}`);
-    // R19: name what leaves the machine, the default spend posture, and
+    // Name what leaves the machine, the default spend posture, and
     // the stop path before the user runs anything. Kept verbatim (DESIGN 7.8).
     ctx.out('');
     for (const line of scaffoldChecklist(DEFAULT_BUDGET_USD))

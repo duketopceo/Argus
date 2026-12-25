@@ -42,11 +42,11 @@ export interface Ctx {
     env: NodeJS.ProcessEnv;
     out: (line: string) => void;
     err: (line: string) => void;
-    /** TTY-aware styler (R12): plain when piped, NO_COLOR or --no-color. */
+    /** TTY-aware styler: plain when piped, NO_COLOR or --no-color. */
     style: Styler;
     /** Terminal width for the summary block. */
     width: number;
-    /** `--json`: errors print as one JSON object with a stable code (R14). */
+    /** `--json`: errors print as one JSON object with a stable code. */
     json: boolean;
     /** `--debug` or ARGUS_DEBUG: stack traces and debug logs. */
     debug: boolean;
@@ -61,19 +61,19 @@ export interface Ctx {
 export declare const GLOBAL_FLAGS: Set<string>;
 export declare function shellQuote(arg: string): string;
 /**
- * Print a classified error (R14): three styled lines, or one JSON object
+ * Print a classified error: three styled lines, or one JSON object
  * on stdout under `--json`, so a pipe captures it. The caller still returns
  * its own exit code.
  */
 export declare function reportError(ctx: Ctx, e: unknown, context: string | undefined, fallback: ErrorCode): void;
 /** A usage error (exit 2 at the call site): the message is the summary, a help command the fix. */
 export declare function usageError(ctx: Ctx, context: string | undefined, message: string, fix?: string): void;
-/** loadConfig, with any failure classified as CONFIG_INVALID (R14). */
+/** loadConfig, with any failure classified as CONFIG_INVALID. */
 export declare function loadCliConfig(ctx: Ctx, trust: Parameters<typeof loadConfig>[1]['trust']): Promise<Config>;
 export declare function renderUsage(style: Styler): string;
 export declare const RECORD_USAGE = "Usage: argus-reviewer record \"<flow description>\" --url <target> [options]\n\nOptions:\n  --url <url>        Target URL (falls back to config.target.url)\n  --name <name>      Flow name for the cache + generated test file\n  --tests-dir <dir>  Where to write the generated test file (default: config testsDir or ./tests)\n  --max-steps <n>    Step cap before giving up on 'done' (default: config recordStepCap or 40)\n\n  -h, --help         Show this help";
 export declare const RUN_USAGE = "Usage: argus-reviewer run [pattern] [options]\n\n\nDiscovers *.test.{ts,mts,mjs,js} under the tests dir, executes each against the\ntarget, and writes JUnit XML + a JSON run report.\n\nOptions:\n  [pattern]          Only run test files whose path contains this substring\n  --url <url>        Target URL (falls back to config.target.url)\n  --dir <dir>        Tests directory (default: config testsDir or ./tests)\n  --report-dir <dir> Report output dir (default: config reportDir or ./argus-reviewer-report)\n  --cache-dir <dir>  Fingerprint cache dir (default: config cacheDir)\n  --keep-alive       On failure, hold an argus-booted target up for inspection\n                     (interactive sessions only; skipped on CI/non-TTY)\n  --keep-alive-ttl <sec>  Keep-alive window in seconds (default 300, max 3600)\n  -h, --help         Show this help";
-export declare const CODE_REVIEW_USAGE = "Usage: argus-reviewer code-review [options]\n\n\nReviews the PR diff for the repo/PR referenced by ARGUS_REVIEWER_TRACE using the\nconfigured code model. Writes code-review.json next to run.json.\n\nOptions:\n  --report-dir <dir> Report output dir (default: config reportDir or ./argus-reviewer-report)\n  --fixture <dir>    Review a local fixture repo (ref argus-fixture-base vs HEAD)\n                     instead of a live PR, with no GitHub API calls. Used by npm run demo.\n  --base <ref>       Review the local merge-base..worktree diff of <ref> -\n                     no GitHub context needed (the agent \"review my diff\" path).\n                     Without it, diffBase/ARGUS_DIFF_BASE supply the default base\n                     only when no PR context exists. Posts nothing; read\n                     code-review.json for the verdict.\n  --mode <mode>      realtime (default) | batch. batch submits the chunks through\n                     OpenRouter's async Batch API and falls back to realtime on\n                     failure or timeout. Overrides ARGUS_REVIEW_MODE and review.mode.\n  --batch-model <slug>  Model for batch mode (a :batch slug; default\n                     deepseek/deepseek-v4.1-flash:batch). Overrides\n                     ARGUS_BATCH_MODEL and review.batchModel.\n  --generate-tests   Author spec leafs from the diff (review.generateTests bounds),\n                     sandbox-validate when the head checkout is real, and deposit\n                     them on a reviewable PR under testsDir. Fork PRs refuse.\n  --full             Re-review the whole PR diff, bypassing the incremental\n                     baseline in the sticky comment (U4). Same effect as\n                     ARGUS_REVIEW_FULL=1 or '@argus review full'.\n  Env: ARGUS_REQUEST_TIMEOUT_MS sets the per-request timeout (default 120000,\n                     max 900000; also review.requestTimeoutMs).\n  -h, --help         Show this help";
+export declare const CODE_REVIEW_USAGE = "Usage: argus-reviewer code-review [options]\n\n\nReviews the PR diff for the repo/PR referenced by ARGUS_REVIEWER_TRACE using the\nconfigured code model. Writes code-review.json next to run.json.\n\nOptions:\n  --report-dir <dir> Report output dir (default: config reportDir or ./argus-reviewer-report)\n  --fixture <dir>    Review a local fixture repo (ref argus-fixture-base vs HEAD)\n                     instead of a live PR, with no GitHub API calls. Used by npm run demo.\n  --base <ref>       Review the local merge-base..worktree diff of <ref> -\n                     no GitHub context needed (the agent \"review my diff\" path).\n                     Without it, diffBase/ARGUS_DIFF_BASE supply the default base\n                     only when no PR context exists. Posts nothing; read\n                     code-review.json for the verdict.\n  --mode <mode>      realtime (default) | batch. batch submits the chunks through\n                     OpenRouter's async Batch API and falls back to realtime on\n                     failure or timeout. Overrides ARGUS_REVIEW_MODE and review.mode.\n  --batch-model <slug>  Model for batch mode (a :batch slug; default\n                     deepseek/deepseek-v4.1-flash:batch). Overrides\n                     ARGUS_BATCH_MODEL and review.batchModel.\n  --generate-tests   Author spec leafs from the diff (review.generateTests bounds),\n                     sandbox-validate when the head checkout is real, and deposit\n                     them on a reviewable PR under testsDir. Fork PRs refuse.\n  --full             Re-review the whole PR diff, bypassing the incremental\n                     baseline in the sticky comment. Same effect as\n                     ARGUS_REVIEW_FULL=1 or '@argus review full'.\n  Env: ARGUS_REQUEST_TIMEOUT_MS sets the per-request timeout (default 120000,\n                     max 900000; also review.requestTimeoutMs).\n  -h, --help         Show this help";
 export declare const CACHE_USAGE = "Usage: argus-reviewer cache <list|prune> [options]\n\n\n  cache list                 List cached flows (name + step count)\n  cache prune [name|--all]   Delete one flow cache, or all with --all\n\nOptions:\n  --dir <dir>   Cache directory (default: config cacheDir or ./.argus-reviewer-cache)\n  -h, --help    Show this help";
 export declare const TEST_FILE_RE: RegExp;
 /** Total wall-clock budget for all heal:'a0' delegations in one run. */
@@ -89,7 +89,7 @@ export declare function parseKeepAliveTtl(raw: string | undefined): number | und
  */
 export declare function keepAliveInteractive(ctx: Ctx): boolean;
 /**
- * U3 keep-alive: after a failed run, hold an argus-booted target up briefly
+ * Keep-alive: after a failed run, hold an argus-booted target up briefly
  * so a human can inspect the live app. Interactive sessions only: on CI or
  * under a headless agent there is nobody to attach, and the journal/report
  * is the debugging surface there (documented asymmetry, not a defect). Never

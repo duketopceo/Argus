@@ -1,15 +1,15 @@
 import { SEVERITIES, SEVERITY_LABEL } from '../report/viewmodel.js';
 /**
- * Inline review comment identity (plan KTD4, U6).
+ * Inline review comment identity.
  *
  * The CLI renders each inline comment once and serializes its dedup key; the
  * action poster rebuilds the same key from comments already on the PR. Both
  * sides go through `inlineDedupKey`; the action imports these functions via
- * the generated action/parity.cjs bundle (KTD2), so no copies can drift.
+ * the generated action/parity.cjs bundle, so no copies can drift.
  *
  * Two body formats exist on real PRs:
- *   legacy (before U6): `**argus-reviewer <sev>:** <message> \`<category>\``
- *   Ocellus (U6):       `<!-- argus-reviewer:inline -->`
+ *   legacy (before Ocellus): `**argus-reviewer <sev>:** <message> \`<category>\``
+ *   Ocellus:       `<!-- argus-reviewer:inline -->`
  *                       `<glyph> **<severity word>** · <proof meter> <level>`
  *                       `<message>`
  * A comment posted in either format keys to the same value for the same
@@ -82,9 +82,9 @@ export function extractSuggestion(body) {
     return m?.[2] ?? '';
 }
 /**
- * KTD4 dedup key: `path:line:severity:normalizedMessage:hash8(suggestion)`.
+ * Dedup key: `path:line:severity:normalizedMessage:hash8(suggestion)`.
  * A changed suggestion changes the key, so a corrected fix re-posts. A body
- * that parses as neither format keeps the pre-U6 first-line key.
+ * that parses as neither format keeps the legacy first-line key.
  */
 export function inlineDedupKey(path, line, body) {
     const parsed = parseInlineBody(body);

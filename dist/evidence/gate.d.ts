@@ -9,7 +9,7 @@ import { type PrMeta } from './ci.js';
  */
 export declare function labelCoversHead(meta: PrMeta): boolean;
 /**
- * Fork gate for the sandbox probe lane (KTD5). Evaluation order: the lane
+ * Fork gate for the sandbox probe lane. Evaluation order: the lane
  * must be `enabled`; `allowForks: true` runs everywhere; same-repo PRs run
  * unconditionally; fork PRs require a per-head `argus-probe` label or a
  * trusted author_association. Fails closed — missing PR metadata, deleted

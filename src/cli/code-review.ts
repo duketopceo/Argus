@@ -96,7 +96,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     return 2
   }
   // --base reviews the local merge-base..worktree diff with zero GitHub
-  // context (U16). diffBase/ARGUS_DIFF_BASE supply the default base only
+  // context. diffBase/ARGUS_DIFF_BASE supply the default base only
   // when no PR context exists — that config already feeds flow-lane diff
   // invalidation and must not silently hijack a real PR lane.
   const traceRepo = trace?.repo ?? ctx.env.GITHUB_REPOSITORY
@@ -145,7 +145,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       .map((s) => s.trim())
       .filter(isReviewProfile)
   }
-  // ARGUS_REVIEW_LANG_PACKS (1/0) — operator-env lever for U10 language
+  // ARGUS_REVIEW_LANG_PACKS (1/0) — operator-env lever for language
   // rubrics; the only way to flip them in the untrusted lane.
   const envLangPacks = ctx.env.ARGUS_REVIEW_LANG_PACKS?.trim().toLowerCase()
   if (envLangPacks !== undefined && envLangPacks !== '') {
@@ -306,7 +306,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
   if (appliedBudget !== 'keep') config.codeReviewBudgetUsd = appliedBudget
   const budget = config.codeReviewBudgetUsd
   if (budget === undefined) ctx.err(UNCAPPED_WARNING)
-  // U10 (issue #22) — org/period caps: the host-shared journal aggregates
+  // Org/period caps (issue #22): the host-shared journal aggregates
   // spend across repos. A capped-out period skips before any model call;
   // an unreadable journal warns and never stops the review.
   const journalDir = resolveJournalDir(config.spendJournalDir, ctx.env, ctx.cwd)
@@ -325,7 +325,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       return await skip(capsVerdict.stop)
     }
   }
-  // PR metadata resolves before the file fetch — U4 needs headSha to verify
+  // PR metadata resolves before the file fetch — the incremental review needs headSha to verify
   // the sticky baseline, and triage/evidence/head-binding reuse the same
   // promise below (fixture/local modes supply it synchronously).
   const prMetaPromise =
@@ -334,7 +334,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       : localReview !== undefined
         ? Promise.resolve(localReview.meta)
         : fetchPrMeta(repoName, prNum, ghToken, ctx).catch(() => undefined)
-  // U4 incremental review — PR mode only. A verified sticky baseline swaps
+  // Incremental review — PR mode only. A verified sticky baseline swaps
   // the pulls/files diff for `compare(lastReviewed..head)`; every failure
   // fails closed to the full PR diff with a named reason in the report.
   const prMetaEarly = await prMetaPromise
@@ -440,7 +440,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
 
   const plan = planChunks(files, contexts)
   const chunks = plan.map((c) => c.text)
-  // U10 — language rubrics from this chunk's paths (empty when disabled).
+  // Language rubrics from this chunk's paths (empty when disabled).
   const langsForChunk = (i: number) =>
     config.review.langPacks ? selectLangPacks(plan[i]?.files ?? []) : []
   debug('code-review', `chunks=${chunks.length} files=${files.length}`)
@@ -452,7 +452,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
   let spendJournaled = false
   try {
     const client = createClient(deps, config, ctx)
-    // U9 — read-only, index-gated repo-context tools (opt-in). Realtime
+    // Read-only, index-gated repo-context tools (opt-in). Realtime
     // path only: the async Batch API cannot interleave tool turns, so a
     // batched review gets none. `issue_comment` checkouts are base-ref
     // state — the flag makes every tool description disclose it.
@@ -471,7 +471,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     let toolRounds = 0
     let toolAbort: 'budget' | 'rounds' | undefined
     // Checkout SHA still kicks off here — its `git` call overlaps the model
-    // round-trips. prMeta was hoisted above the file fetch for the U4
+    // round-trips. prMeta was hoisted above the file fetch for the incremental
     // baseline check; the same resolved promise feeds evidence + binding.
     const checkoutShaPromise =
       fixture !== undefined
@@ -514,7 +514,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
           })
         : undefined
 
-    // U7 triage lane — one batched confidence-model decide(). 'route' needs the
+    // Triage lane — one batched confidence-model decide(). 'route' needs the
     // signal before chunk review to pick the model tier, so it awaits
     // here; 'annotate' (default) overlaps the decide() round-trip with
     // the chunk loop and resolves before the probe lane below. The confidence model
@@ -839,7 +839,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     // derived post-filter and post-union on every path — a filtered-out
     // finding can never flip the gate open (dropped bug -> 'pass') nor
     // leave an inconsistent 'needs_changes' over an empty findings list.
-    // R8: verdict, ok, and reviewEvent describe one finding set, so the
+    // Verdict, ok, and reviewEvent describe one finding set, so the
     // derivation sits AFTER the rules-lane union below — the union is
     // deferred past adjudication so model output can never erase a
     // deterministic hit, and a pre-union verdict would diverge from the
@@ -899,7 +899,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       if (triage !== undefined) stage(triageLine(triage))
     }
 
-    // U4(b) reflection pass: one batched confidence-model decide() re-reads
+    // Reflection pass: one batched confidence-model decide() re-reads
     // each surviving model finding against its file's patch and drops
     // ungrounded ones. Sequential and before adjudication: dropped findings
     // never reach p-scoring, the rules union, or the probe lane. Any severity
@@ -929,7 +929,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       )
     }
 
-    // U8 finding adjudication — one batched confidence-model noul per synthesized
+    // Finding adjudication — one batched confidence-model noul per synthesized
     // finding. Runs on the model findings only (rules-lane findings carry
     // their own adjudication or severity ceiling) and BEFORE the rules
     // union below so a suppressed nit can never reach a rule record.
@@ -956,11 +956,11 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
           })
         : undefined
 
-    // B.1 evidence linkage: tag each finding with whether the PR's own CI
+    // Evidence linkage: tag each finding with whether the PR's own CI
     // exercised the implicated path. Post-pass annotation only — evidence
     // never downgrades a finding, and check-run names are sanitized before
     // they reach the comment.
-    // prMeta also carries isFork/authorAssociation/labels — the B.2 probe
+    // prMeta also carries isFork/authorAssociation/labels — the probe
     // lane's fork gate (evidence/gate.ts) consumes them; only headSha feeds
     // evidence linkage here.
     const prMeta = await prMetaPromise
@@ -972,7 +972,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     )
     stage(`head binding — ${headBinding.status}: ${headBinding.detail}`)
 
-    // U8 — deterministic ruleset lane: pure rules over the local
+    // Deterministic ruleset lane: pure rules over the local
     // merge-base diff — the PR-files API `patch` omits large/binary
     // files, so the local diff is the complete scan surface. Findings
     // union into finalFindings AFTER the synthesis replacement above so
@@ -983,7 +983,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     let secretsScan: SecretsScanResult | { skipped: string } | undefined
     let rulesScan: CodeReviewReport['rulesScan']
     const rulesFindings: RuleFinding[] = []
-    // U4 — an incremental run scans the incremental range, not the whole
+    // An incremental run scans the incremental range, not the whole
     // merge-base diff: already-reviewed commits stay out of scope.
     const scanBaseSha = incremental?.since ?? prMeta?.baseSha
     if (scanBaseSha !== undefined && config.review.rules.length > 0) {
@@ -1058,7 +1058,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     }
     finalFindings = [...finalFindings, ...rulesFindings]
 
-    // R8 — verdict/summary derive here, on the post-union set, so they
+    // Verdict/summary derive here, on the post-union set, so they
     // agree with ok/reviewEvent below. Model findings passed
     // validation/capping above; rules findings keep their own audit and
     // severity ceiling (the runner cannot claim `bug` without
@@ -1095,7 +1095,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       walkthrough = modelSummary
     }
     // A budget stop leaves the tail of the plan unreviewed; the scope and
-    // summary must say so. Decorations preserve pre-U8 ordering: coverage,
+    // summary must say so. Decorations preserve pre-ruleset-lane ordering: coverage,
     // exclusions, validation drops, budget, head binding.
     if (chunks.length > 1) {
       const coverage =
@@ -1133,10 +1133,10 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     const maxComments = resolveMaxComments(ctx.env, config)
     const nitsInline = resolveNitsInline(ctx.env, config)
 
-    // B.2 probe lane: authored tests executed in the Docker sandbox can
+    // Probe lane: authored tests executed in the Docker sandbox can
     // upgrade a not_exercised finding to `reproduced`. Strictly additive —
     // failures degrade to a detail note and the lane never changes verdict,
-    // ok, or the exit code (KTD8). Opt-in via config.sandbox.enabled or the
+    // ok, or the exit code. Opt-in via config.sandbox.enabled or the
     // ARGUS_SANDBOX=1 env flag (enable-only; other values leave config
     // authoritative).
     let probes: ProbeRecord[] | undefined
@@ -1177,7 +1177,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
           ledger,
           budgetUsd: budget,
           severityGates: blockSeverities,
-          // U9 — advisory only: a confident adjudicated triage area
+          // Advisory only: a confident adjudicated triage area
           // reorders probe candidates toward the flagged subsystem.
           triageArea: triageAreaSignal(triage),
           index,
@@ -1207,13 +1207,13 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       }
     }
 
-    // U2 — diff-scoped spec generation: model-authored test leafs under
+    // Diff-scoped spec generation: model-authored test leafs under
     // testsDir, sandbox-validated green on head when the checkout really
     // is the PR head, deposited on a reviewable PR via createFilesPr.
     // Opt-in via --generate-tests or review.generateTests.enabled. Fork
     // PRs are refused inside the lane; like probes it is strictly
     // additive — failures degrade to draft records and never touch the
-    // verdict (KTD8).
+    // verdict.
     let generated: GenerateLaneResult | undefined
     const wantGenerate = values['generate-tests'] === true || config.review.generateTests.enabled
     if (wantGenerate) {
@@ -1266,7 +1266,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       }
     }
 
-    // KTD2/KTD3 — the poster-facing surface is computed here, once, on
+    // The poster-facing surface is computed here, once, on
     // linkedFindings (post-probe `evidence`, adjudicated/carried `p`), and
     // serialized: posters read `reviewEvent` and POST `reviewComments`
     // verbatim rather than re-deriving render or gate policy.
@@ -1305,7 +1305,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     if (flooredBlockers > 0) {
       summary += ` (${flooredBlockers} blocking-severity finding(s) below the confidence floor; posted, not gating)`
     }
-    // E1.U3 — reproduced probes carry serialized source; embed the
+    // Reproduced probes carry serialized source; embed the
     // machine-readable payload so a later `issue_comment` run can persist
     // them without a head checkout. Keyed to the reviewed head sha.
     const persistPayload = encodeProbePayload(probes, headBinding?.intendedSha)
@@ -1356,7 +1356,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       model: lastModel,
       budgetExceeded: ledger.budgetExceeded,
       headBinding,
-      // U4 — the baseline marker advances only on a completed, uncapped
+      // The baseline marker advances only on a completed, uncapped
       // review; skipped and budget-exceeded runs leave it where it was.
       ...(fixture === undefined && !ledger.budgetExceeded && headBinding?.intendedSha !== undefined
         ? { reviewedHeadSha: headBinding.intendedSha }

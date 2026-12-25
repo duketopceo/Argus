@@ -2,7 +2,7 @@ import { maskSecrets, STATUS_GLYPH } from '../report/viewmodel.js'
 import type { Styler } from './style.js'
 
 /**
- * CLI error grammar (R14, R15). Every error renders as three lines: the
+ * CLI error grammar. Every error renders as three lines: the
  * failed glyph with a one-line summary, the cause, and the next action on a
  * line of its own so it can be copied. `--json` prints the same facts as one
  * JSON object with a stable `code`.
@@ -71,7 +71,7 @@ export class CliError extends Error {
   readonly code: ErrorCode
   readonly fix: string | undefined
   readonly retryAfterSeconds: number | undefined
-  /** Diagnostics only: never printed in the human three-line form (R5). */
+  /** Diagnostics only: never printed in the human three-line form. */
   readonly httpStatus: number | undefined
 
   constructor(code: ErrorCode, message: string, opts: CliErrorOptions = {}) {

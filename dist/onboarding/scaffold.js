@@ -14,7 +14,7 @@ export const ACTION_PIN_SHA = '27887be6438ad284566073835939210edc4cdeb8';
 export const ACTION_PIN_TAG = 'v0.5.0';
 const ACTION_PIN = `${ACTION_PIN_SHA} # ${ACTION_PIN_TAG}`;
 function initConfig(a0Host) {
-    // R19 — a detected Agent Zero host earns a labeled suggestion, never an
+    // A detected Agent Zero host earns a labeled suggestion, never an
     // enabled lane: `verify --a0` is explicit opt-in per run, and completed
     // delegations cap at inconclusive (self-reported evidence).
     const a0Block = a0Host !== undefined

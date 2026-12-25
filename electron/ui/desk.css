@@ -1,5 +1,5 @@
 /*
- * Argus desk (DESIGN.md 6, 7.4; plan U13). Colors, spacing, radius and
+ * Argus desk (DESIGN.md 6, 7.4). Colors, spacing, radius and
  * motion come from brand/tokens.css; light and dark follow the system
  * preference through the token file's media query. Load order: tokens.css,
  * fonts.css, motion.css, then this file.
@@ -244,7 +244,7 @@ h2[tabindex='-1']:focus-visible {
 /* Running under reduced motion: motion.css swaps the drifting pupil for its
    static half-lid, which is the inconclusive glyph's shape. The desk holds
    the pupil still at the top of the ring instead, so running stays its own
-   shape in grayscale (plan U13 review note). */
+   shape in grayscale. */
 @media (prefers-reduced-motion: reduce) {
   .desk .argus-scan .argus-scan__pupil {
     display: inline;

@@ -1,4 +1,4 @@
-// Terminal screen for `npm run watch` (DESIGN.md 7.5, plan R17): alternate
+// Terminal screen for `npm run watch` (DESIGN.md 7.5): alternate
 // screen buffer, hidden cursor, and a line differ that rewrites only rows
 // whose text changed. No full clear between polls, so nothing flickers.
 

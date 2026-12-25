@@ -12,7 +12,7 @@ export function shellQuote(arg) {
     return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
 }
 /**
- * Print a classified error (R14): three styled lines, or one JSON object
+ * Print a classified error: three styled lines, or one JSON object
  * on stdout under `--json`, so a pipe captures it. The caller still returns
  * its own exit code.
  */
@@ -29,7 +29,7 @@ export function reportError(ctx, e, context, fallback) {
 export function usageError(ctx, context, message, fix) {
     reportError(ctx, new CliError('USAGE', message, fix !== undefined ? { fix } : {}), context, 'USAGE');
 }
-/** loadConfig, with any failure classified as CONFIG_INVALID (R14). */
+/** loadConfig, with any failure classified as CONFIG_INVALID. */
 export async function loadCliConfig(ctx, trust) {
     try {
         return await loadConfig(ctx.cwd, { trust, note: ctx.err });
@@ -39,7 +39,7 @@ export async function loadCliConfig(ctx, trust) {
     }
 }
 /**
- * Top-level help, grouped by job (R16) with the default command first.
+ * Top-level help, grouped by job with the default command first.
  * Each entry is a signature line and an indented description; every line
  * fits 80 columns.
  */
@@ -162,7 +162,7 @@ Options:
                      sandbox-validate when the head checkout is real, and deposit
                      them on a reviewable PR under testsDir. Fork PRs refuse.
   --full             Re-review the whole PR diff, bypassing the incremental
-                     baseline in the sticky comment (U4). Same effect as
+                     baseline in the sticky comment. Same effect as
                      ARGUS_REVIEW_FULL=1 or '@argus review full'.
   Env: ARGUS_REQUEST_TIMEOUT_MS sets the per-request timeout (default 120000,
                      max 900000; also review.requestTimeoutMs).
@@ -202,7 +202,7 @@ export function keepAliveInteractive(ctx) {
         envOr(ctx.env.GITHUB_ACTIONS) === undefined);
 }
 /**
- * U3 keep-alive: after a failed run, hold an argus-booted target up briefly
+ * Keep-alive: after a failed run, hold an argus-booted target up briefly
  * so a human can inspect the live app. Interactive sessions only: on CI or
  * under a headless agent there is nobody to attach, and the journal/report
  * is the debugging surface there (documented asymmetry, not a defect). Never

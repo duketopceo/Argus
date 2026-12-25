@@ -43,7 +43,7 @@ export async function waitForReady(url: string, timeoutMs: number): Promise<void
 }
 
 /**
- * Boot adapter for the run target (R11): spawn a shell command, poll the URL
+ * Boot adapter for the run target: spawn a shell command, poll the URL
  * until it answers with HTTP 2xx/3xx or the ready timeout elapses, then let
  * the run proceed. stop() kills the whole spawned process tree.
  */
