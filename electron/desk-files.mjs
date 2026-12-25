@@ -1,4 +1,4 @@
-// Path map for the desk front end (plan KTD9). The UI is static files plus a
+// Path map for the desk front end. The UI is static files plus a
 // data bridge; whatever serves it (Electron's argus:// protocol today, a
 // 127.0.0.1 server later) maps request paths the same way:
 //

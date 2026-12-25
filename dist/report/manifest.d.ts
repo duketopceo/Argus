@@ -90,7 +90,9 @@ export interface RunManifest {
 /** Read the checked-out commit without making git identity a hard dependency. */
 export declare function readCheckoutSha(cwd: string, exec?: ExecFn): Promise<string | undefined>;
 /** Classify the relationship between API/fixture head identity and the checkout. */
-export declare function classifyHeadBinding(intendedSha: string | undefined, checkoutSha: string | undefined, source: HeadSource): HeadBinding;
+export declare function classifyHeadBinding(intendedSha: string | undefined, checkoutSha: string | undefined, source: HeadSource, opts?: {
+    localDetail?: string;
+}): HeadBinding;
 /** True when runtime evidence is bound to the intended head (or a fixture). */
 export declare function isHeadBindingConclusive(binding: HeadBinding | undefined): boolean;
 export declare function emptyUsage(provider?: UsageSummary['provider']): UsageSummary;

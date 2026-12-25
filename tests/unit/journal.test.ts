@@ -12,7 +12,7 @@ function entry(overrides: Partial<JournalEntry> = {}): JournalEntry {
   return {
     schemaVersion: JOURNAL_SCHEMA_VERSION,
     runId: newRunId(),
-    repo: 'duketopceo/Pace-Server',
+    repo: 'acme/shop',
     commitSha: 'abc123',
     branch: 'main',
     startedAt: new Date().toISOString(),

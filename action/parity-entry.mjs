@@ -22,6 +22,20 @@ export {
 export { LANE_IDS } from '../src/report/manifest.js'
 
 export {
+  REVIEW_OUTCOMES,
+  REVIEW_DID_NOT_RUN_CAUSES,
+  SKIPPED_BY_DESIGN_REASONS,
+  REVIEW_HEALTH_CONTEXT,
+  REVIEW_FINDINGS_CONTEXT,
+  REVIEW_HEALTH_DESCRIPTION_MAX,
+  REVIEW_CAUSE_COPY,
+  causeFromErrorCode,
+  classifyReviewHealth,
+  completedOutcomeOf,
+  normalizeReviewOutcomeRecord,
+} from '../src/report/health.js'
+
+export {
   bestFindingProof,
   cell,
   code,

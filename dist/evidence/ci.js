@@ -85,7 +85,7 @@ export async function ghWrite(method, url, token, ctx, body) {
 }
 /**
  * PR metadata for the evidence + probe lanes — the head SHA check-runs attach
- * to, plus the fork/association/label signals the sandbox fork gate (KTD5)
+ * to, plus the fork/association/label signals the sandbox fork gate
  * evaluates. One `/pulls/{pr}` request; undefined when the request fails.
  */
 export async function fetchPrMeta(repo, pr, token, ctx) {
@@ -137,7 +137,7 @@ async function fetchMergeBase(repo, base, head, token, ctx) {
 }
 const MAX_COMPARE_FILE_PAGES = 10;
 /**
- * `GET /compare/{base}...{head}` — U4 incremental review needs both the
+ * `GET /compare/{base}...{head}` — incremental review needs both the
  * ancestry verdict (`status`) and the per-file patches for the range.
  * `files` paginates like pulls/files; a page short of `per_page` ends the
  * walk. undefined means the compare itself failed (shallow clone, SHA not
@@ -157,11 +157,11 @@ export async function fetchCompare(repo, base, head, token, ctx) {
         }
         const batch = Array.isArray(data.files) ? data.files : [];
         for (const f of batch) {
-            if (typeof f.filename !== 'string' || typeof f.patch !== 'string' || f.patch === '')
+            if (typeof f.filename !== 'string' || f.filename === '')
                 continue;
             files.push({
                 filename: f.filename,
-                patch: f.patch,
+                ...(typeof f.patch === 'string' && f.patch.length > 0 ? { patch: f.patch } : {}),
                 ...(typeof f.previous_filename === 'string'
                     ? { previous_filename: f.previous_filename }
                     : {}),
@@ -176,7 +176,7 @@ export async function fetchCompare(repo, base, head, token, ctx) {
 const REVIEW_STATUS_CONTEXT = 'argus-reviewer';
 /**
  * Whether an Argus commit status exists on `sha` — the API-verifiable half
- * of the U4 baseline check. A stored SHA in a sticky comment is attacker-
+ * of the incremental baseline check. A stored SHA in a sticky comment is attacker-
  * editable, so it is honored only when the repo's own Argus run is on record
  * for that commit (writing a status needs `statuses: write`; a same-repo
  * author who can forge it can already push unreviewed commits).

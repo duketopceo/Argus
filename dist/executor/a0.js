@@ -33,7 +33,7 @@ export function buildA0Args(prompt, host) {
 export async function runA0Task(prompt, opts = {}) {
     const exec = opts.exec ?? defaultExec;
     // The allowlisted child env is the default, not the opt-in — every
-    // delegation path (lane, heal, delegate) gets the R12 sanitization
+    // delegation path (lane, heal, delegate) gets the env sanitization
     // unless a caller deliberately passes a different env.
     const baseEnv = opts.env ?? buildA0ChildEnv(process.env);
     let res;

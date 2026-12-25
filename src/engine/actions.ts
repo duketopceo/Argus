@@ -3,7 +3,7 @@ import type { BrowserDriver, Observation } from '../driver/browser.js'
 /**
  * Action primitives over the driver page. All coordinates are plain viewport
  * pixels — the pinned viewport + deviceScaleFactor: 1 means model coordinates
- * map 1:1 (KTD2). Every action returns a post-action observation so callers
+ * map 1:1. Every action returns a post-action observation so callers
  * can verify the result immediately.
  */
 export class Actions {

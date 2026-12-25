@@ -1,10 +1,10 @@
 import type { Sandbox } from '../config.js';
 import { type ExecFn } from '../detect.js';
 /**
- * Docker sandbox for the B.2 probe lane — the security boundary around
+ * Docker sandbox for the probe lane — the security boundary around
  * executing PR-contributed probe code on the consumer's runner.
  *
- * Invariants (KTD2 / R4): no ambient env, no network, read-only root,
+ * Invariants: no ambient env, no network, read-only root,
  * non-root, all capabilities dropped, no-new-privileges, resource + PID
  * limits, `.git` masked inside the container, exactly one writable bind
  * mount (the probes scratch dir), and a wall-clock timeout enforced by
@@ -89,7 +89,7 @@ export declare function dockerAvailable(exec: ExecFn, image: string, workdir: st
 /** How `.git` presents on disk — dir (normal checkout), file (worktree), or absent. */
 type GitMode = 'dir' | 'file' | 'absent';
 /**
- * The full `docker run` argv (KTD2). Every flag is pinned here — this is the
+ * The full `docker run` argv. Every flag is pinned here — this is the
  * single place the sandbox boundary lives. `name` is the full container name.
  */
 export declare function buildSandboxArgv(opts: Pick<SandboxRunOptions, 'image' | 'cmd' | 'memory' | 'cpus' | 'pidsLimit' | 'roMounts' | 'masks'>, name: string, checked: {

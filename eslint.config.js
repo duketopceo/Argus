@@ -55,6 +55,30 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/cli/code-review.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.name='skip'][arguments.length<2]",
+          message: 'skip() requires a typed review outcome as its second argument.',
+        },
+      ],
+    },
+  },
+  {
+    files: ['action/sticky-comment.cjs'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "Literal[value='argus-reviewer'], Literal[value='argus-reviewer/health']",
+          message: 'Use the shared review context constants from parity.cjs, not a literal context name.',
+        },
+      ],
+    },
+  },
+  {
     // ANSI escape handling is the point of these files.
     files: ['scripts/**'],
     rules: {

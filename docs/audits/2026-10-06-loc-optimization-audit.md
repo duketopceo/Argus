@@ -2,7 +2,6 @@
 title: LOC + optimization audit — Argus main @ 1e499dd (2026-10-06)
 type: audit
 date: 2026-10-06
-plan: docs/plans/2026-10-06-1600-chore-optimization-loc-audit-plan.md
 ---
 
 # LOC + optimization audit — baseline measurements

@@ -541,6 +541,51 @@ describe('runVerify', () => {
     expect(result.manifest.lanes.review.status).toBe('failed')
   })
 
+  it('fails a selected review lane that reports did-not-run, while skipped-by-design stays skipped', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'argus-verify-skip-'))
+    const reportDir = join(cwd, 'reports')
+    await mkdir(reportDir, { recursive: true })
+    const input = {
+      cwd,
+      runId: 'run-skip',
+      reportDir,
+      identity: {
+        repo: 'o/r',
+        pr: '1',
+        intendedHeadSha: 'head',
+        checkoutSha: 'head',
+        baseSha: 'def',
+        runNonce: undefined,
+      },
+      selection: { review: true, flow: false, app: false, a0: false },
+      runners: { review: async () => 0 },
+    } as const
+    await writeFile(
+      join(reportDir, 'code-review.json'),
+      JSON.stringify({
+        ok: true,
+        skipped: true,
+        outcome: { outcome: 'did-not-run', cause: 'runtime error' },
+      }),
+    )
+    const failed = await runVerify({ ...input, selection: { ...input.selection } })
+    expect(failed.exitCode).toBe(1)
+    expect(failed.manifest.lanes.review.status).toBe('failed')
+    expect(failed.manifest.aggregate.status).toBe('failed')
+
+    await writeFile(
+      join(reportDir, 'code-review.json'),
+      JSON.stringify({
+        ok: true,
+        skipped: true,
+        outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+      }),
+    )
+    const skipped = await runVerify({ ...input, selection: { ...input.selection } })
+    expect(skipped.manifest.lanes.review.status).toBe('skipped')
+    expect(skipped.manifest.aggregate.status).toBe('skipped')
+  })
+
   it.each(['mismatch', 'unknown'] as const)(
     'marks a %s head binding as inconclusive rather than a clean pass',
     async (bindingStatus) => {
@@ -614,8 +659,8 @@ describe('runVerify', () => {
         flow: { selected: boolean; budget: { limitUsd?: number } }
       }
     }
-    expect(manifest.aggregate.status).toBe('skipped')
-    expect(manifest.lanes.review).toMatchObject({ selected: true, status: 'skipped' })
+    expect(manifest.aggregate.status).toBe('failed')
+    expect(manifest.lanes.review).toMatchObject({ selected: true, status: 'failed' })
     expect(manifest.lanes.review.budget.limitUsd).toBe(0.003)
     expect(manifest.lanes.flow.selected).toBe(false)
   })

@@ -760,7 +760,7 @@ describe('argus-reviewer CLI', () => {
     expect(workflow).toMatch(/actions\/checkout@[0-9a-f]{40} # v7/)
     expect(workflow).toMatch(
       new RegExp(
-        `duketopceo\\/Argus\\/action@[0-9a-f]{40} # ${ACTION_PIN_TAG.replace(/\./g, '\\.')}`,
+        `duketopceo\\/Argus\\/action@[0-9a-f]{40} # ${ACTION_PIN_TAG.replace(/[.+]/g, '\\$&')}`,
       ),
     )
     // Second run without --force skips rather than overwriting

@@ -199,11 +199,11 @@ export async function cmdRun(args, ctx, deps) {
     };
     let runFailed = false;
     let target;
-    // Exploratory act pass (U4b) outcome — populated inside the try so an
+    // Exploratory act pass outcome — populated inside the try so an
     // argus-booted target is still alive, merged into report.explore below.
     let exploreOutcome;
     let exploreSkipped;
-    // U10 (issue #22) — the verify lane enforces the same org period caps as
+    // The verify lane (issue #22) enforces the same org period caps as
     // code-review: a capped-out period aborts before the target boots or any
     // model call is made. Unreadable journal warns and continues.
     const runCaps = resolveBudgetCaps(config.budgetCaps, ctx.env, ctx.err);
@@ -373,7 +373,7 @@ export async function cmdRun(args, ctx, deps) {
                 bindSession(undefined);
             }
         }
-        // Exploratory act pass (U4b): after the test sessions, a bounded
+        // Exploratory act pass: after the test sessions, a bounded
         // free-explore loop probes the app itself — its own driver session so
         // captures are attributed to the lane, not to a test file. Runs inside
         // the try so an argus-booted target is still alive. Any failure here
@@ -630,7 +630,7 @@ export async function cmdRun(args, ctx, deps) {
     await journalize();
     const ok = report.ok && !runFailed;
     if (ctx.nested !== true) {
-        // R13: end with the summary block. Inside verify, verify prints it.
+        // End with the summary block. Inside verify, verify prints it.
         const heals = reports.reduce((n, r) => n + r.healEvents.length, 0);
         const status = ok ? 'passed' : 'failed';
         const summary = renderSummary({

@@ -16,7 +16,7 @@ export function isTestPath(path: string): boolean {
 const SIBLING_DIRS = new Set(['__tests__', '__snapshots__', '__mocks__'])
 
 /**
- * testSiblingKey (U5): the stem-group key the test-sibling rule pairs
+ * testSiblingKey: the stem-group key the test-sibling rule pairs
  * on — `src/foo.test.ts`, `src/__tests__/foo.ts`, `pkg/foo_test.go`, and
  * `src/foo.stories.ts` all share their source's key. The directory is
  * preserved: `tests/test_foo.py` never pairs with `pkg/foo.go`, so

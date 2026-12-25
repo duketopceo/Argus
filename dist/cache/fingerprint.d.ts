@@ -1,5 +1,5 @@
 /**
- * Fingerprint record per KTD5: the durable, replayable identity of a single
+ * Fingerprint record: the durable, replayable identity of a single
  * model-resolved step.  Resolve compares a freshly captured element region
  * against the stored hash and verifies the a11y snippet is still present.
  *

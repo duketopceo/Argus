@@ -1,5 +1,5 @@
 /**
- * U7 PR triage lane — one batched `decide` call before chunk review
+ * PR triage lane — one batched `decide` call before chunk review
  * produces a typed-probability triage record (the pace two-round
  * pattern). The confidence model routes and annotates, never gates: every chunk is still
  * reviewed by a code model and the deterministic verdict stays
@@ -146,7 +146,7 @@ export function routeModel(opts) {
     };
 }
 /**
- * U9 — the probe lane's advisory ordering signal. Present only when
+ * The probe lane's advisory ordering signal. Present only when
  * triage adjudicated a real area with its confidence attached; 'none'
  * is the null-area sentinel, not an ordering signal, and the
  * confidence floor itself is queue policy (MIN_AREA_CONFIDENCE).

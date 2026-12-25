@@ -166,7 +166,7 @@ async function onboardRepo(gh: GitHubClient, full: string): Promise<RepoResult> 
 }
 
 /**
- * U6: `installation.created` and `installation_repositories.added` open one
+ * `installation.created` and `installation_repositories.added` open one
  * onboarding PR per repo. GitHub is the state: branch / PR existence checks
  * make it idempotent, the in-memory replay guard is only an optimization.
  * Never reads customer code, never touches secrets, never reviews anything.

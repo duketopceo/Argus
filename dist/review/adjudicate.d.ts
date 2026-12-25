@@ -1,6 +1,6 @@
 import { DecisionClient } from '../vision/decisions.js';
 /**
- * U8 finding adjudication — one batched confidence-model decide() scores each
+ * Finding adjudication — one batched confidence-model decide() scores each
  * synthesized finding's true-positive probability before posting. Same
  * posture as the secrets lane: the confidence model annotates/routes, never gates.
  * `p` lands on the finding record and the sticky confidence column;

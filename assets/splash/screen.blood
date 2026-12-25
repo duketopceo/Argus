@@ -1,0 +1,132 @@
+namespace eyeball
+
+/// Colour changes this small are not worth sending. The eye draws in steps of 4.
+const SAME_COLOUR: u8 = 4
+/// The six levels of the 256-colour cube.
+const LEVELS: [f64; 6] = [0.0, 95.0, 135.0, 175.0, 215.0, 255.0]
+/// The colours a terminal can show.
+@derive(Copy, Eq)
+pub enum Palette { Full, Table }
+
+/// The nearest entry of the 256-colour table, from its cube and its greys. The 16 below are
+/// never used, because every terminal theme changes them.
+pub fn table_index(c: Rgb) -> u8 {
+    let want = tone(c)
+    let step = std.f64.clamp(std.f64.round((want.r - 8.0) / 10.0), 0.0, 23.0)
+    let grey = 8.0 + 10.0 * step
+    let best = 232 + step.to_u64()
+    let least = distance(want, tone(Rgb { r: grey, g: grey, b: grey }))
+    let r = below(c.r)
+    let g = below(c.g)
+    let b = below(c.b)
+    for corner in 0..8u64 {
+        let x = r + corner / 4
+        let y = g + corner / 2 % 2
+        let z = b + corner % 2
+        let far = distance(want, tone(Rgb { r: LEVELS[x], g: LEVELS[y], b: LEVELS[z] }))
+        if far < least {
+            least = far
+            best = 16 + 36 * x + 6 * y + z
+        }
+    }
+    best.to_u8()
+}
+
+/// The cube level at or under `x`, leaving room for one above.
+priv fn below(x: f64) -> u64 {
+    let at: u64 = 0
+    for i in 1..5u64 { if LEVELS[i] <= x { at = i } }
+    at
+}
+
+/// A colour as brightness (`r`) and two hue axes (`g`, `b`).
+priv fn tone(c: Rgb) -> Rgb {
+    let y = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+    Rgb { r: y, g: (c.b - y) * 0.564, b: (c.r - y) * 0.713 }
+}
+
+/// How far apart two tones look. Hue counts double, or the lids and the beam turn grey.
+priv fn distance(a: Rgb, b: Rgb) -> f64 {
+    let y = a.r - b.r
+    let u = a.g - b.g
+    let v = a.b - b.b
+    y * y + 2.0 * (u * u + v * v)
+}
+
+/// A cell as the terminal will be told it. With the table, `ir` and `pr` hold its indexes.
+priv fn told(c: Cell, palette: Palette) -> Cell {
+    if palette == .Full { return c }
+    let ink: u8 = if c.ch == ' ' { 0 } else { table_index(ink_of(c)) }
+    Cell { ch: c.ch, ir: ink, ig: 0, ib: 0, pr: table_index(paper_of(c)), pg: 0, pb: 0 }
+}
+
+priv fn close_to(a: u8, b: u8) -> bool { std.num.max(a, b) - std.num.min(a, b) <= SAME_COLOUR }
+
+priv fn same_ink(a: Cell, b: Cell, palette: Palette) -> bool {
+    if palette == .Table { return a.ir == b.ir }
+    close_to(a.ir, b.ir) && close_to(a.ig, b.ig) && close_to(a.ib, b.ib)
+}
+
+priv fn same_paper(a: Cell, b: Cell, palette: Palette) -> bool {
+    if palette == .Table { return a.pr == b.pr }
+    close_to(a.pr, b.pr) && close_to(a.pg, b.pg) && close_to(a.pb, b.pb)
+}
+
+/// Appends only the cells that differ from what `screen` shows, and updates it. A cell of zeros
+/// is not drawn yet. Comparing with the screen, not the last frame, keeps skipped steps from
+/// adding up.
+pub fn paint_changes(mut out: std.bytes.Bytes, grid: Vec<Cell>, mut screen: [Cell], cols: u64, palette: Palette) {
+    let ink: Option<Cell> = .None
+    let paper: Option<Cell> = .None
+    let cursor: u64 = 0
+    let placed = false
+    for i in 0..grid.len() {
+        let c = told(grid[i], palette)
+        let was = screen[i]
+        let blank = c.ch == ' '
+        if was.ch == c.ch && same_paper(was, c, palette) && (blank || same_ink(was, c, palette)) { continue }
+        if !placed || cursor != i || i % cols == 0 { move_to(mut out, i / cols + 1, i % cols + 1) }
+        let new_paper = if paper is .Some(p) { p.pr != c.pr || p.pg != c.pg || p.pb != c.pb } else { true }
+        if new_paper {
+            set_colour(mut out, '4', c.pr, c.pg, c.pb, palette)
+            paper = .Some(c)
+        }
+        if !blank {
+            let new_ink = if ink is .Some(p) { p.ir != c.ir || p.ig != c.ig || p.ib != c.ib } else { true }
+            if new_ink {
+                set_colour(mut out, '3', c.ir, c.ig, c.ib, palette)
+                ink = .Some(c)
+            }
+        }
+        out.push_byte(c.ch)
+        screen[i] = c
+        cursor = i + 1
+        placed = true
+    }
+    if placed { out.push_str("\x1b[0m") }
+}
+
+pub fn move_to(mut out: std.bytes.Bytes, row: u64, col: u64) {
+    out.push_str("\x1b[")
+    out.push_u64(row)
+    out.push_byte(';')
+    out.push_u64(col)
+    out.push_byte('H')
+}
+
+priv fn set_colour(mut out: std.bytes.Bytes, layer: u8, a: u8, b: u8, c: u8, palette: Palette) {
+    out.push_str("\x1b[")
+    out.push_byte(layer)
+    if palette == .Table {
+        out.push_str("8;5;")
+        out.push_u64(a.to_u64())
+    } else {
+        out.push_str("8;2;")
+        out.push_u64(a.to_u64())
+        out.push_byte(';')
+        out.push_u64(b.to_u64())
+        out.push_byte(';')
+        out.push_u64(c.to_u64())
+    }
+    out.push_byte('m')
+}

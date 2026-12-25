@@ -1,7 +1,7 @@
 import type { DecisionClient } from '../vision/decisions.js';
 import { type SecretsScanResult } from './secrets.js';
 /**
- * U8 — named deterministic ruleset lane. Pure functions over the PR's
+ * Named deterministic ruleset lane. Pure functions over the PR's
  * materialized scan diff (the same surface the secrets lane consumes:
  * fixture/local-review/incremental/merge-base) emitting findings that
  * union into the review AFTER synthesis — a prompt-injected synthesis can
@@ -94,7 +94,7 @@ export declare const RULE_HITS_CAP = 200;
  * report payload.
  */
 export declare const RULE_RECORDS_CAP = 2000;
-/** R5 coverage predicate — exported so the eval gate's tree classifier
+/** Coverage predicate — exported so the eval gate's tree classifier
  *  reads the same semantics the rule applies to the diff. */
 export declare const isTestCoverPath: (file: string) => boolean;
 export declare const testSiblingRule: ReviewRule;

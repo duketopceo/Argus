@@ -22,7 +22,7 @@ against the base checkout.
 
 Commands: @argus review [full] · @argus record "<flow>" · @argus persist · @argus generate · @argus fix · @argus help`;
 /**
- * `argus-reviewer mention` — the E3.U5 dispatch lane. Everything upstream
+ * `argus-reviewer mention` — the dispatch lane. Everything upstream
  * of the command handler is a gate: untrusted commenters are ignored
  * silently (no reply channel for drive-by spam), fork-head PRs need the
  * per-head probe label for execution commands, and record/persist never
@@ -100,7 +100,7 @@ export async function cmdMention(args, ctx, deps) {
         return 0;
     }
     if (parsed.name === 'persist') {
-        // E1.U3 — decode the reproduced-probe payload embedded in the Argus
+        // Decode the reproduced-probe payload embedded in the Argus
         // sticky comment, then commit it to a regression-test branch + PR via
         // the contents API. Runs on the base checkout — nothing executes.
         if (repo === undefined || token === undefined) {
@@ -154,7 +154,7 @@ export async function cmdMention(args, ctx, deps) {
         return code;
     }
     if (parsed.name === 'generate') {
-        // U2 — runs the review path with --generate-tests: the mention lane is
+        // Runs the review path with --generate-tests: the mention lane is
         // a base checkout, so sandbox validation is impossible here and every
         // authored spec lands as an unvalidated draft on the write PR. Forks
         // are refused upstream by mayRunMention.
@@ -183,7 +183,7 @@ export async function cmdMention(args, ctx, deps) {
         return code;
     }
     if (parsed.name === 'fix') {
-        // U5 — apply posted inline suggestions to a branch off the exact head
+        // Apply posted inline suggestions to a branch off the exact head
         // SHA and open one PR back onto the PR's head branch. Anchors are
         // re-validated against the live diff; the head is re-verified before
         // the PR opens. Forks are refused upstream by mayRunMention.
@@ -229,7 +229,7 @@ export async function cmdMention(args, ctx, deps) {
             : `applied ${result.applied.length} suggestion(s) but no PR URL came back.${skippedNote}`);
         return 0;
     }
-    // review — `full` is the U4 manual escape: it bypasses the incremental
+    // review — `full` is the manual escape: it bypasses the incremental
     // baseline and re-diffs the whole PR.
     if (parsed.arg !== undefined && parsed.arg !== 'full') {
         await reply('unknown argument - try `@argus review` or `@argus review full`.');

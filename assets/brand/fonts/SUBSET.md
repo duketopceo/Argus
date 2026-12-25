@@ -1,7 +1,7 @@
 # Font subsets
 
 Self-hosted WOFF2 subsets for the Ocellus type system (DESIGN.md A15, §6.2,
-§10; plan KTD8). `assets/brand/fonts.css` declares them. Run the script below
+§10). `assets/brand/fonts.css` declares them. Run the script below
 from the repository root to rebuild every file here; it is the exact command
 that produced the committed fonts.
 

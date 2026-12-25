@@ -16,8 +16,8 @@ import {
  * synthesis so a prompt-injected synthesis can never erase them.
  * A confidence-model outage degrades to regex-only findings rather than silence.
  *
- * Masking contract: raw literals transit to the confidence model inside `state` (KTD9 —
- * adjudication needs the shape, and the full diff already crosses to
+ * Masking contract: raw literals transit to the confidence model inside `state`
+ * (adjudication needs the shape, and the full diff already crosses to
  * OpenRouter in the review call) and appear NOWHERE else — not in
  * findings, comments, the report, or logs.
  */
@@ -72,8 +72,8 @@ const DEFAULT_SECRETS_THRESHOLD = 0.3
 
 /**
  * Mask every secret-shaped literal in `text` with `***` — the secrets-lane
- * contract applied to arbitrary tool/model-bound content (tool transcripts,
- * R9). Conservative: any pattern's matched literal is replaced wherever it
+ * contract applied to arbitrary tool/model-bound content (tool transcripts).
+ * Conservative: any pattern's matched literal is replaced wherever it
  * appears, so a credential in a fetched file never reaches a report field.
  */
 export function maskSecretLiterals(text: string): string {
@@ -287,7 +287,7 @@ export async function scanSecrets(opts: {
       message: maskFindingMessage(c, adjudicated),
       // A confidence-model-confirmed live secret counts as proven for the review-event
       // gate — pLive IS the true-positive probability for this finding.
-      // Unadjudicated findings carry no p (degrade-open, like U8).
+      // Unadjudicated findings carry no p (degrade-open, like finding adjudication).
       ...(adjudicated && pLive !== undefined ? { p: pLive } : {}),
     })
     records.push({

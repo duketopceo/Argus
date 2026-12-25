@@ -48,7 +48,7 @@ export declare function runA0Task(prompt: string, opts?: A0TaskOptions): Promise
 /** Prompt wrapper: bind the task to an app URL when one is known. */
 export declare function a0TaskPrompt(task: string, url: string | undefined): string;
 /**
- * The typed delegation payload — allowlisted fields only (KTD4). Nothing
+ * The typed delegation payload — allowlisted fields only. Nothing
  * outside this record may reach the host: no ambient env, no raw journal
  * text, no transcript dumps.
  */
@@ -83,7 +83,7 @@ export interface A0LaneReport {
     /** Delegations actually attempted. */
     tasks: number;
     durationMs: number;
-    /** a0 supplies no usage telemetry today — always false (R13). */
+    /** a0 supplies no usage telemetry today — always false. */
     metered: false;
 }
 interface A0LaneDeps {
