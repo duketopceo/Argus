@@ -48,6 +48,20 @@ export interface Sandbox {
     allowForks: boolean;
 }
 /**
+ * Local CLI code-review provider. When `reviewProvider` is `'cli'`, code
+ * review runs an installed CLI instead of OpenRouter. Only trusted,
+ * non-public, non-fork runs may use it.
+ */
+export type ReviewProvider = 'openrouter' | 'cli';
+export type CliReviewPreset = 'claude-code' | 'codex' | 'custom';
+export interface CliReviewConfig {
+    preset: CliReviewPreset;
+    /** Arbitrary command for preset 'custom', parsed without a shell. */
+    command: string | undefined;
+    timeoutMs: number;
+    maxOutputBytes: number;
+}
+/**
  * Exploratory lane: free runtime capture today
  * (console/pageerror/failed-request taps render as `observed` findings),
  * bounded act policy later. Opt-in — `enabled` defaults to false. On
@@ -273,6 +287,13 @@ export interface Config {
      */
     app: AppLane;
     /**
+     * Code-review provider. `openrouter` (default) bills OpenRouter; `cli`
+     * runs a trusted local command and never falls back to OpenRouter.
+     */
+    reviewProvider: ReviewProvider;
+    /** Local CLI provider settings (always populated after resolveConfig). */
+    cliReview: CliReviewConfig;
+    /**
      * Code-review policy knobs. Always populated after `resolveConfig`.
      * `secretsThreshold`: confidence-model `noul` probability at/above which a
      * secret-shaped diff literal is reported as a finding (below →
@@ -390,6 +411,12 @@ export interface Config {
             budgetUsd: number | undefined;
         };
         /**
+         * Route docs-only and dependency-only PRs to a focused light review.
+         * Default true; source, workflow, config, policy, and mixed changes
+         * remain full reviews. Set false to disable. Trusted-only in effect.
+         */
+        lightRouting: boolean;
+        /**
          * Let the review model call read-only, index-gated repo-context
          * tools (`read_file`, `search_index`, `find_tests_for`) mid-review.
          * Default false — opt-in; needs a `argus.index.json` to gate reads
@@ -406,8 +433,9 @@ export declare const DEFAULT_BATCH_MODEL = "deepseek/deepseek-v4.1-flash:batch";
 export declare function resolveBatchModel(reviewModel: string, batchModel: string | undefined): string;
 /** Validates a per-request timeout; returns an error message or undefined when valid. */
 export declare function checkRequestTimeoutMs(v: unknown): string | undefined;
-export type ConfigInput = Partial<Omit<Config, 'provider' | 'sandbox' | 'review' | 'explore' | 'app'>> & {
+export type ConfigInput = Partial<Omit<Config, 'provider' | 'sandbox' | 'review' | 'explore' | 'app' | 'cliReview'>> & {
     provider?: Partial<ProviderRules>;
+    cliReview?: Partial<CliReviewConfig>;
     sandbox?: Partial<Sandbox>;
     review?: Partial<Omit<Config['review'], 'generateTests'>> & {
         generateTests?: Partial<Config['review']['generateTests']>;
@@ -452,6 +480,13 @@ export declare function sanitizeExpectation(input: unknown): AppExpectation | un
  */
 export declare function resolveBlockSeverities(config: Config): string[];
 /**
+ * Effective review provider: operator env wins over checkout config.
+ * Invalid env values are ignored (and never silently enable CLI mode).
+ */
+export declare function resolveReviewProvider(env: Record<string, string | undefined>, config: Pick<Config, 'reviewProvider'>): ReviewProvider;
+/** Apply operator env overrides for the local CLI provider. */
+export declare function applyCliReviewEnv(env: Record<string, string | undefined>, config: Pick<Config, 'cliReview'>): void;
+/**
  * Inline-comment cap: `ARGUS_MAX_COMMENTS` (the action's `max-comments`
  * input) wins when it parses as a non-negative integer — it's set by the
  * workflow author, so an untrusted PR config can't reach it (`review`
@@ -465,6 +500,8 @@ export declare function resolveMaxComments(env: Record<string, string | undefine
  * isn't on the untrusted allowlist). Anything else → `review.nitsInline`.
  */
 export declare function resolveNitsInline(env: Record<string, string | undefined>, config: Config): boolean;
+/** Whether docs/deps light routing is enabled (env wins when valid). */
+export declare function resolveLightRouting(env: Record<string, string | undefined>, config: Pick<Config, 'review'>): boolean;
 /**
  * Validate `review.instructions` entries. Throws naming the entry:
  * a mistyped glob that silently deadens a rule is worse than failing the

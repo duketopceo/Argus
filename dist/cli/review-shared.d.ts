@@ -10,6 +10,7 @@ import { type FindingReflectionAudit } from '../review/reflect.js';
 import { type RuleRecord, type RuleFailure } from '../review/rules.js';
 import { type SecretsScanResult } from '../review/secrets.js';
 import { type ReviewProtocolStamp } from '../review/protocol.js';
+import type { ReviewChangeClass } from '../review/change-class.js';
 import { type TriageRecord } from '../review/triage.js';
 import { type ValidationAudit } from '../review/validate.js';
 import { CallCost } from '../vision/cost.js';
@@ -81,6 +82,8 @@ export interface ReviewScope {
     unreviewedFiles?: number;
     /** Up to 5 excluded paths, for the Diagnostics line. */
     excludedSample: string[];
+    /** Routing class: full, docs, or deps. */
+    changeClass?: ReviewChangeClass;
 }
 export interface CodeReviewReport {
     /** Structured producer outcome; optional for compatibility with older reports. */
@@ -189,6 +192,12 @@ export interface CodeReviewReport {
     headBinding?: HeadBinding;
     /** Canonical effective review protocol and base-policy provenance. */
     protocol?: ReviewProtocolStamp;
+    /** Which review provider produced this report. */
+    reviewProvider?: 'openrouter' | 'cli';
+    /** Explicit features skipped because the selected provider cannot run them. */
+    degradations?: string[];
+    /** True when the provider cannot report billed cost per call. */
+    costUnknown?: boolean;
     /** The reviewed range on local-diff runs (`--base`) and PR runs
      *  (merge base or a verified incremental baseline). */
     diffRange?: {
@@ -239,7 +248,7 @@ export interface IncrementalBaseline {
  * have. Every failure falls back to a full diff; `identical` becomes a
  * skipped "already reviewed" report, never a verdict-bearing empty run.
  */
-export declare function resolveIncrementalBaseline(repo: string, pr: string, headSha: string, token: string, ctx: Ctx): Promise<IncrementalBaseline>;
+export declare function resolveIncrementalBaseline(repo: string, pr: string, headSha: string, token: string, ctx: Ctx, expectedProtocol?: string): Promise<IncrementalBaseline>;
 /**
  * `--fixture <dir>` seam: the dir is a real git repo with an
  * `argus-fixture-base` ref (the merge base) and HEAD at the PR head —
@@ -255,7 +264,7 @@ export declare function loadFixture(dir: string, exec?: ExecFn): Promise<{
     skipped: string;
 }>;
 export declare function buildPatchChunks(files: PrFile[], contexts?: Record<string, string>): string[];
-export declare function buildCodeReviewMessages(repo: string, pr: string, patchText: string, chunkIndex?: number, totalChunks?: number, profiles?: readonly string[], instructions?: readonly string[], langIds?: readonly string[], policyRubric?: string | null): Message[];
+export declare function buildCodeReviewMessages(repo: string, pr: string, patchText: string, chunkIndex?: number, totalChunks?: number, profiles?: readonly string[], instructions?: readonly string[], langIds?: readonly string[], policyRubric?: string | null, changeClass?: ReviewChangeClass): Message[];
 export declare function buildSynthesisMessages(repo: string, pr: string, files: string[], findings: CodeReviewReport['findings']): Message[];
 export declare function parseCodeReview(content: string): {
     /** Raw model-emitted summary; undefined when absent or unparseable so

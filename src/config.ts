@@ -59,6 +59,23 @@ export interface Sandbox {
 }
 
 /**
+ * Local CLI code-review provider. When `reviewProvider` is `'cli'`, code
+ * review runs an installed CLI instead of OpenRouter. Only trusted,
+ * non-public, non-fork runs may use it.
+ */
+export type ReviewProvider = 'openrouter' | 'cli'
+
+export type CliReviewPreset = 'claude-code' | 'codex' | 'custom'
+
+export interface CliReviewConfig {
+  preset: CliReviewPreset
+  /** Arbitrary command for preset 'custom', parsed without a shell. */
+  command: string | undefined
+  timeoutMs: number
+  maxOutputBytes: number
+}
+
+/**
  * Exploratory lane: free runtime capture today
  * (console/pageerror/failed-request taps render as `observed` findings),
  * bounded act policy later. Opt-in — `enabled` defaults to false. On
@@ -281,6 +298,13 @@ export interface Config {
    */
   app: AppLane
   /**
+   * Code-review provider. `openrouter` (default) bills OpenRouter; `cli`
+   * runs a trusted local command and never falls back to OpenRouter.
+   */
+  reviewProvider: ReviewProvider
+  /** Local CLI provider settings (always populated after resolveConfig). */
+  cliReview: CliReviewConfig
+  /**
    * Code-review policy knobs. Always populated after `resolveConfig`.
    * `secretsThreshold`: confidence-model `noul` probability at/above which a
    * secret-shaped diff literal is reported as a finding (below →
@@ -395,6 +419,12 @@ export interface Config {
       budgetUsd: number | undefined
     }
     /**
+     * Route docs-only and dependency-only PRs to a focused light review.
+     * Default true; source, workflow, config, policy, and mixed changes
+     * remain full reviews. Set false to disable. Trusted-only in effect.
+     */
+    lightRouting: boolean
+    /**
      * Let the review model call read-only, index-gated repo-context
      * tools (`read_file`, `search_index`, `find_tests_for`) mid-review.
      * Default false — opt-in; needs a `argus.index.json` to gate reads
@@ -435,8 +465,9 @@ export function checkRequestTimeoutMs(v: unknown): string | undefined {
     : `requestTimeoutMs must be an integer from 1 to ${MAX_REQUEST_TIMEOUT_MS} (ms), got ${String(v)}`
 }
 
-export type ConfigInput = Partial<Omit<Config, 'provider' | 'sandbox' | 'review' | 'explore' | 'app'>> & {
+export type ConfigInput = Partial<Omit<Config, 'provider' | 'sandbox' | 'review' | 'explore' | 'app' | 'cliReview'>> & {
   provider?: Partial<ProviderRules>
+  cliReview?: Partial<CliReviewConfig>
   sandbox?: Partial<Sandbox>
   review?: Partial<Omit<Config['review'], 'generateTests'>> & {
     generateTests?: Partial<Config['review']['generateTests']>
@@ -539,6 +570,8 @@ const defaults: Config = {
   heal: 'local',
   flow: { healWriteback: 'off' },
   sandbox: { ...DEFAULT_SANDBOX },
+  reviewProvider: 'openrouter',
+  cliReview: { preset: 'claude-code', command: undefined, timeoutMs: 300_000, maxOutputBytes: 1_000_000 },
   explore: { ...DEFAULT_EXPLORE },
   app: { ...DEFAULT_APP },
   review: {
@@ -562,6 +595,7 @@ const defaults: Config = {
     batchModel: undefined,
     requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     generateTests: { enabled: false, maxSpecs: 3, budgetUsd: undefined },
+    lightRouting: true,
     repoTools: false,
   },
 }
@@ -617,6 +651,40 @@ export function resolveBlockSeverities(config: Config): string[] {
 }
 
 /**
+ * Effective review provider: operator env wins over checkout config.
+ * Invalid env values are ignored (and never silently enable CLI mode).
+ */
+export function resolveReviewProvider(
+  env: Record<string, string | undefined>,
+  config: Pick<Config, 'reviewProvider'>,
+): ReviewProvider {
+  const raw = env.ARGUS_REVIEW_PROVIDER?.trim().toLowerCase()
+  if (raw === 'cli') return 'cli'
+  if (raw === 'openrouter') return 'openrouter'
+  return config.reviewProvider
+}
+
+/** Apply operator env overrides for the local CLI provider. */
+export function applyCliReviewEnv(
+  env: Record<string, string | undefined>,
+  config: Pick<Config, 'cliReview'>,
+): void {
+  const preset = env.ARGUS_CLI_REVIEW_PRESET?.trim().toLowerCase()
+  if (preset === 'claude-code' || preset === 'codex' || preset === 'custom') {
+    config.cliReview.preset = preset
+  }
+  const command = env.ARGUS_CLI_REVIEW_COMMAND?.trim()
+  if (command !== undefined && command !== '') config.cliReview.command = command
+  const timeoutRaw = env.ARGUS_CLI_REVIEW_TIMEOUT_MS?.trim()
+  if (timeoutRaw !== undefined && /^\d+$/.test(timeoutRaw)) {
+    const timeoutMs = Number(timeoutRaw)
+    if (Number.isInteger(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= 3_600_000) {
+      config.cliReview.timeoutMs = timeoutMs
+    }
+  }
+}
+
+/**
  * Inline-comment cap: `ARGUS_MAX_COMMENTS` (the action's `max-comments`
  * input) wins when it parses as a non-negative integer — it's set by the
  * workflow author, so an untrusted PR config can't reach it (`review`
@@ -648,6 +716,17 @@ export function resolveNitsInline(
   if (raw === '1' || raw === 'true') return true
   if (raw === '0' || raw === 'false') return false
   return config.review.nitsInline
+}
+
+/** Whether docs/deps light routing is enabled (env wins when valid). */
+export function resolveLightRouting(
+  env: Record<string, string | undefined>,
+  config: Pick<Config, 'review'>,
+): boolean {
+  const raw = env.ARGUS_REVIEW_LIGHT_ROUTING?.trim().toLowerCase()
+  if (raw === '1' || raw === 'true') return true
+  if (raw === '0' || raw === 'false') return false
+  return config.review.lightRouting
 }
 
 /**
@@ -738,6 +817,21 @@ export function resolveConfig(input: ConfigInput = {}): Config {
     typeof app.budgetUsd === 'number' && Number.isFinite(app.budgetUsd) && app.budgetUsd > 0
       ? app.budgetUsd
       : undefined
+  const reviewProvider: ReviewProvider = input.reviewProvider === 'cli' ? 'cli' : 'openrouter'
+  const rawCliReview =
+    typeof input.cliReview === 'object' && input.cliReview !== null ? input.cliReview : {}
+  const cliReview: CliReviewConfig = {
+    preset:
+      rawCliReview.preset === 'codex' || rawCliReview.preset === 'custom'
+        ? rawCliReview.preset
+        : 'claude-code',
+    command:
+      typeof rawCliReview.command === 'string' && rawCliReview.command.trim() !== ''
+        ? rawCliReview.command.trim()
+        : undefined,
+    timeoutMs: posInt(rawCliReview.timeoutMs, defaults.cliReview.timeoutMs),
+    maxOutputBytes: posInt(rawCliReview.maxOutputBytes, defaults.cliReview.maxOutputBytes),
+  }
   const rawReview = typeof input.review === 'object' && input.review !== null ? input.review : {}
   const review = { ...defaults.review, ...rawReview }
   // Thresholds must be probabilities — anything else (NaN, >1,
@@ -765,6 +859,7 @@ export function resolveConfig(input: ConfigInput = {}): Config {
   // else (mis-typed values included) keeps the default-true posture.
   review.requestChanges = review.requestChanges !== false
   review.nitsInline = review.nitsInline === true
+  review.lightRouting = review.lightRouting !== false
   review.repoTools = review.repoTools === true
   // Unknown profile names are rejected at config load — a typo silently
   // disabling a lens is worse than dropping it. Non-array input means the
@@ -811,6 +906,8 @@ export function resolveConfig(input: ConfigInput = {}): Config {
     ...defaults,
     ...input,
     provider,
+    reviewProvider,
+    cliReview,
     sandbox,
     explore,
     app,

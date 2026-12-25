@@ -93,14 +93,9 @@ export interface CompareFilesResult {
  * reachable from this repo) — callers fail closed to a full diff.
  */
 export declare function fetchCompare(repo: string, base: string, head: string, token: string, ctx: Ctx): Promise<CompareFilesResult | undefined>;
-/**
- * Whether an Argus commit status exists on `sha` — the API-verifiable half
- * of the incremental baseline check. A stored SHA in a sticky comment is attacker-
- * editable, so it is honored only when the repo's own Argus run is on record
- * for that commit (writing a status needs `statuses: write`; a same-repo
- * author who can forge it can already push unreviewed commits).
- */
-export declare function fetchReviewedStatus(repo: string, sha: string, token: string, ctx: Ctx): Promise<boolean | undefined>;
+/** Repository visibility for the local-CLI trust gate. Undefined fails closed. */
+export declare function fetchRepoVisibility(repo: string, token: string, ctx: Ctx): Promise<'private' | 'public' | undefined>;
+export declare function fetchReviewedStatus(repo: string, sha: string, token: string, ctx: Ctx, expectedProtocol?: string): Promise<boolean | undefined>;
 /** Check-runs on a commit — the consumer's own CI signal. */
 export declare function fetchCheckRuns(repo: string, sha: string, token: string, ctx: Ctx): Promise<CheckRun[] | undefined>;
 /** One posted PR review comment — the `@argus fix` surface. */

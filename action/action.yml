@@ -6,8 +6,28 @@ branding:
   color: blue
 inputs:
   openrouter-api-key:
-    description: OpenRouter API key (BYOK). All vision calls are billed through this key.
-    required: true
+    description: OpenRouter API key (BYOK). Required for the default OpenRouter provider; optional with review-provider cli.
+    required: false
+  review-provider:
+    description: Review provider. openrouter (default) or cli for a local command on a trusted self-hosted runner; CLI is private, same-repository pull requests only.
+    default: openrouter
+    required: false
+  cli-review-preset:
+    description: Local CLI preset (claude-code, codex, or custom). Used only when review-provider is cli.
+    default: claude-code
+    required: false
+  cli-review-command:
+    description: Optional executable plus arguments overriding the CLI preset. Shell operators are rejected.
+    default: ''
+    required: false
+  cli-review-timeout-ms:
+    description: Timeout per local CLI review call in milliseconds (1000 to 3600000).
+    default: ''
+    required: false
+  review-light-routing:
+    description: "Route docs-only and dependency-only pull requests through the light review prompt ('true' by default). Set 'false' to review every diff with the full prompt."
+    default: ''
+    required: false
   argus-version:
     description: Optional pinned argus-reviewer-e2e npm version. Empty installs the CLI package from this action ref with lifecycle scripts disabled.
     default: ''
@@ -216,6 +236,11 @@ runs:
         ARGUS_CODE_MODEL: ${{ inputs.code-model }}
         ARGUS_REVIEW_PROFILES: ${{ inputs.review-profiles }}
         ARGUS_REVIEW_INSTRUCTIONS: ${{ inputs.review-instructions }}
+        ARGUS_REVIEW_PROVIDER: ${{ inputs.review-provider }}
+        ARGUS_CLI_REVIEW_PRESET: ${{ inputs.cli-review-preset }}
+        ARGUS_CLI_REVIEW_COMMAND: ${{ inputs.cli-review-command }}
+        ARGUS_CLI_REVIEW_TIMEOUT_MS: ${{ inputs.cli-review-timeout-ms }}
+        ARGUS_REVIEW_LIGHT_ROUTING: ${{ inputs.review-light-routing }}
       run: node "$ARGUS_ACTION_PATH/bootstrap.mjs"
 
     - name: Mark review health pending
@@ -236,11 +261,13 @@ runs:
         inputs.enabled != 'false' && (
           inputs.run != 'false' || inputs.app == 'true' || inputs.a0 == 'true'
           || inputs.install-consumer-dependencies == 'true'
+          || inputs.review-provider == 'cli'
         )
       shell: bash
       env:
         EVENT_NAME: ${{ github.event_name }}
         HEAD_FORK: ${{ github.event.pull_request.head.repo.fork }}
+        REVIEW_PROVIDER: ${{ inputs.review-provider }}
       run: |
         # Each refusal says what happened and what to do, in the log and in
         # the job summary, because no PR comment is posted on this path.
@@ -257,6 +284,14 @@ runs:
           exit 1
         }
         REVIEW_ONLY="set run: 'false' and leave app, a0 and install-consumer-dependencies off; the code review lane still runs."
+        if [ "$REVIEW_PROVIDER" = "cli" ] && [ "$EVENT_NAME" = "pull_request_target" ]; then
+          refuse "local CLI review does not run on pull_request_target, which carries write credentials beside PR code." \
+            "use the pull_request event on a private same-repository PR, or set review-provider: openrouter"
+        fi
+        if [ "$REVIEW_PROVIDER" = "cli" ] && [ "$EVENT_NAME" = "pull_request" ] && [ "$HEAD_FORK" != "false" ]; then
+          refuse "local CLI review executes a local command and is limited to trusted same-repository private runs." \
+            "run on a private same-repository PR, or set review-provider: openrouter"
+        fi
         if [ "$EVENT_NAME" = "pull_request_target" ]; then
           refuse "Argus runtime lanes do not run on pull_request_target, which carries write credentials beside PR code." \
             "use the pull_request event for runtime lanes, or $REVIEW_ONLY"
@@ -337,6 +372,11 @@ runs:
         ARGUS_CODE_MODEL: ${{ inputs.code-model }}
         ARGUS_REVIEW_PROFILES: ${{ inputs.review-profiles }}
         ARGUS_REVIEW_INSTRUCTIONS: ${{ inputs.review-instructions }}
+        ARGUS_REVIEW_PROVIDER: ${{ inputs.review-provider }}
+        ARGUS_CLI_REVIEW_PRESET: ${{ inputs.cli-review-preset }}
+        ARGUS_CLI_REVIEW_COMMAND: ${{ inputs.cli-review-command }}
+        ARGUS_CLI_REVIEW_TIMEOUT_MS: ${{ inputs.cli-review-timeout-ms }}
+        ARGUS_REVIEW_LIGHT_ROUTING: ${{ inputs.review-light-routing }}
         ARGUS_DEBUG: '1'
         ARGUS_REVIEWER_TRACE: >-
           {"repo":"${{ github.repository }}",
@@ -377,6 +417,11 @@ runs:
         ARGUS_CODE_MODEL: ${{ inputs.code-model }}
         ARGUS_REVIEW_PROFILES: ${{ inputs.review-profiles }}
         ARGUS_REVIEW_INSTRUCTIONS: ${{ inputs.review-instructions }}
+        ARGUS_REVIEW_PROVIDER: ${{ inputs.review-provider }}
+        ARGUS_CLI_REVIEW_PRESET: ${{ inputs.cli-review-preset }}
+        ARGUS_CLI_REVIEW_COMMAND: ${{ inputs.cli-review-command }}
+        ARGUS_CLI_REVIEW_TIMEOUT_MS: ${{ inputs.cli-review-timeout-ms }}
+        ARGUS_REVIEW_LIGHT_ROUTING: ${{ inputs.review-light-routing }}
         ARGUS_HEAL_WRITEBACK: ${{ inputs.heal-writeback }}
         ARGUS_REVIEWER_TRACE: >-
           {"repo":"${{ github.repository }}",
@@ -398,6 +443,7 @@ runs:
         ARGUS_REPORT_DIR: ${{ inputs.report-dir }}
         ARGUS_RUN_DISABLED: ${{ inputs.run == 'false' && '1' || '' }}
         ARGUS_ENABLED: ${{ inputs.enabled == 'false' && '1' || '' }}
+        ARGUS_REVIEW_PROVIDER: ${{ inputs.review-provider }}
       with:
         github-token: ${{ github.token }}
         script: |

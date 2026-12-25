@@ -10,6 +10,7 @@ import { type ErrorCode, toCliError, errorJson, renderError, CliError } from '..
 import { type SplashTerminal } from '../ui/splash.js'
 import { type Styler } from '../ui/style.js'
 import { OpenRouterClient } from '../vision/openrouter.js'
+import { CliReviewClient } from '../vision/cli.js'
 import type { BrowserOpenFn, FetchLike, PromptFn } from '../onboarding/prompt.js'
 import { basename } from 'node:path'
 
@@ -434,6 +435,15 @@ export function createClient(
 ): VisionClient {
   const effectiveApiKey = overrideApiKey ?? ctx.env.OPENROUTER_API_KEY
   if (deps.createClient) return deps.createClient(config, effectiveApiKey)
+  if (config.reviewProvider === 'cli') {
+    return new CliReviewClient({
+      preset: config.cliReview.preset,
+      command: config.cliReview.command,
+      timeoutMs: config.cliReview.timeoutMs,
+      maxOutputBytes: config.cliReview.maxOutputBytes,
+      env: ctx.env,
+    })
+  }
   // Lazy: a cache-hit replay makes zero vision calls and needs no key. The
   // error fires clearly on the first actual model call.
   let inner: OpenRouterClient | undefined
