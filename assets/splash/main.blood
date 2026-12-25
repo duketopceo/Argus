@@ -110,7 +110,7 @@ pub fn noise(a: u64, b: u64, c: u64) -> f64 {
 
 /// Smooth noise around a circle of `count` points, so iris fibres have no seam.
 priv fn fibre(turn: f64, count: u64, seed: u64) -> f64 {
-    let at = std.f64.fract(turn) * count.to_f64()
+    let at = std.f64.rem_euclid(turn, 1.0) * count.to_f64()
     let low = std.num.min(std.f64.floor(at).to_u64(), count - 1)
     let blend = std.f64.smoothstep(0.0, 1.0, at - low.to_f64())
     std.f64.lerp(noise(low, seed, 0), noise((low + 1) % count, seed, 0), blend)

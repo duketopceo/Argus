@@ -71,7 +71,7 @@ const SIGNAL_KEYS: Record<string, NodeJS.Signals> = {
   '\x1a': 'SIGTSTP',
   '\x1c': 'SIGQUIT',
 }
-const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGTSTP'] as const
 
 const isSet = (v: string | undefined): boolean => v !== undefined && v !== '' && v !== '0' && v !== 'false'
 
@@ -305,44 +305,48 @@ export async function playSplash(opts: SplashOptions): Promise<'done' | 'interru
     stdin.resume()
     stdout.write(ENTER)
 
-    start = now()
-    if (share !== undefined) settledAt = 0
-    let light = { x: 0, y: -1 }
-    let speed = { x: 0, y: 0 }
-    let awake = 0
-    let before = 0
-    while (ending === undefined) {
-      const tick = now()
-      const t = seconds()
-      const dt = Math.min(t - before, 0.05)
-      before = t
-      if (pending !== '' && tick - pendingSince > ESC_MS) break
-      const mouseEnd = Math.min(mouseAt + AFTER_MOUSE, LONGEST_MOUSE)
-      if (t >= Math.max(SHORTEST, settledAt + AFTER_CHECKS, mouseEnd)) break
+    try {
+      start = now()
+      if (share !== undefined) settledAt = 0
+      let light = { x: 0, y: -1 }
+      let speed = { x: 0, y: 0 }
+      let awake = 0
+      let before = 0
+      while (ending === undefined) {
+        const tick = now()
+        const t = seconds()
+        const dt = Math.min(t - before, 0.05)
+        before = t
+        if (pending !== '' && tick - pendingSince > ESC_MS) break
+        const mouseEnd = Math.min(mouseAt + AFTER_MOUSE, LONGEST_MOUSE)
+        if (t >= Math.max(SHORTEST, settledAt + AFTER_CHECKS, mouseEnd)) break
 
-      const resized = stdout.columns !== cols || stdout.rows - 1 !== rows
-      cols = stdout.columns
-      rows = stdout.rows - 1
-      const aim = t - mouseAt < IDLE_AFTER ? target : sweep(t)
-      // A damped spring carries the light, so it glides instead of jumping.
-      speed = {
-        x: speed.x + ((aim.x - light.x) * 70 - speed.x * 14) * dt,
-        y: speed.y + ((aim.y - light.y) * 70 - speed.y * 14) * dt,
+        const resized = stdout.columns !== cols || stdout.rows - 1 !== rows
+        cols = stdout.columns
+        rows = stdout.rows - 1
+        const aim = t - mouseAt < IDLE_AFTER ? target : sweep(t)
+        // A damped spring carries the light, so it glides instead of jumping.
+        speed = {
+          x: speed.x + ((aim.x - light.x) * 70 - speed.x * 14) * dt,
+          y: speed.y + ((aim.y - light.y) * 70 - speed.y * 14) * dt,
+        }
+        light = { x: light.x + speed.x * dt, y: light.y + speed.y * dt }
+        awake = Math.min(awake + dt * WAKE_PER_SECOND, share ?? 0)
+        // A slow link drops frames instead of falling behind.
+        if (!stdout.writableNeedDrain) {
+          const frame = eye.frame(cols, rows, {
+            t, light, awake, click, clickAge: Math.min(t - clickAt, NO_CLICK),
+          })
+          const indent = ' '.repeat(Math.max(0, Math.floor((cols - HINT.length) / 2)))
+          stdout.write(
+            `\x1b[?2026h${resized ? '\x1b[2J' : ''}\x1b[H${frame.replaceAll('\n', '\r\n')}` +
+              `\r\n\x1b[2K${indent}\x1b[2m${HINT}\x1b[0m\x1b[?2026l`,
+          )
+        }
+        await pause(Math.max(1, FRAME_MS - (now() - tick)))
       }
-      light = { x: light.x + speed.x * dt, y: light.y + speed.y * dt }
-      awake = Math.min(awake + dt * WAKE_PER_SECOND, share ?? 0)
-      // A slow link drops frames instead of falling behind.
-      if (!stdout.writableNeedDrain) {
-        const frame = eye.frame(cols, rows, {
-          t, light, awake, click, clickAge: Math.min(t - clickAt, NO_CLICK),
-        })
-        const indent = ' '.repeat(Math.max(0, Math.floor((cols - HINT.length) / 2)))
-        stdout.write(
-          `\x1b[?2026h${resized ? '\x1b[2J' : ''}\x1b[H${frame.replaceAll('\n', '\r\n')}` +
-            `\r\n\x1b[2K${indent}\x1b[2m${HINT}\x1b[0m\x1b[?2026l`,
-        )
-      }
-      await pause(Math.max(1, FRAME_MS - (now() - tick)))
+    } catch {
+      // A frame that cannot be drawn ends the splash like a key does.
     }
     if (ending?.rank !== 2) {
       // Swallow mouse reports still in flight, or they would land on the prompt.
@@ -352,7 +356,7 @@ export async function playSplash(opts: SplashOptions): Promise<'done' | 'interru
       await pause(DRAIN_MS)
     }
   } catch {
-    // Fall through: the terminal is restored and the command continues.
+    // The terminal refused a call. Restore what it allows and carry on.
   } finally {
     restore()
   }

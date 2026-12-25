@@ -14,7 +14,7 @@ import {
 
 const ESC = '\x1b'
 const LEFT_ALT_SCREEN = `${ESC}[?1049l`
-const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGTSTP'] as const
 
 /** A terminal that records what was written and lets a test type. */
 function fakeTerminal(over: { cols?: number; rows?: number; depth?: number; stdinTTY?: boolean; stdoutTTY?: boolean; answers?: boolean } = {}) {
@@ -280,7 +280,8 @@ describe('playSplash', () => {
     const outcome = await play(fakeTerminal(), {
       load: async () => fakeEye((_v, n) => n === 2 && process.emit(signal, signal)),
     })
-    expect(outcome).toBe('interrupted')
+    // A suspended command carries on when it is resumed.
+    expect(outcome).toBe(signal === 'SIGTSTP' ? 'done' : 'interrupted')
     expect(kill.mock.calls).toEqual([[process.pid, signal]])
   })
 
@@ -294,13 +295,15 @@ describe('playSplash', () => {
     expect(outcome).toBe('interrupted')
   })
 
-  it('a render failure restores the terminal and does not throw', async () => {
-    const outcome = await play(fakeTerminal(), {
+  it('a render failure drains the mouse, restores the terminal and does not throw', async () => {
+    const term = fakeTerminal()
+    const outcome = await play(term, {
       load: async () =>
         fakeEye(() => {
           throw new Error('trap')
         }),
     })
+    expect(term.text()).toContain(`${ESC}[6n`)
     expect(outcome).toBe('done')
   })
 

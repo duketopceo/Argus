@@ -19,7 +19,9 @@ pub fn aim_y(cols: u32, rows: u32, row: u32) -> f64 {
 /// A click on the sky earns a smile and a ring of light. A click on the eye makes it water.
 pub fn mood_at(t: f64, light_x: f64, light_y: f64, awake: f64, click_x: f64, click_y: f64, click_age: f64) -> Mood {
     let gaze = gaze_at(light_x, light_y)
-    let wet = on_eye(click_x, click_y, Mood {})
+    // Judged by the lids as they were at the click, so the answer holds while they move.
+    let then = std.f64.max(t - click_age, 0.0)
+    let wet = on_eye(click_x, click_y, Mood { open: blink(then), smile: resting_smile(then) })
     let touched = if wet { click_age } else { 100.0 }
     let joy = if wet { 0.0 } else { std.f64.smoothstep(0.0, 0.5, 1.0 - 0.45 * click_age) }
     let flinch = if touched < 0.40 { std.f64.sin(std.f64.PI * touched / 0.40) } else { 0.0 }

@@ -116,3 +116,16 @@ test "a share of the eyes wakes that share of however many fit" {
     assert awake_for(0.75, 100) == 75.0
     assert awake_for(1.0, 46) == 50.0
 }
+
+test "a click on the shut lid belongs to the sky, however old it is" {
+    assert !mood_at(5.01, 0.0, 0.0, 0.0, 0.0, -0.1, 0.0).wave_a.wet
+    assert !mood_at(5.51, 0.0, 0.0, 0.0, 0.0, -0.1, 0.5).wave_a.wet
+    assert mood_at(4.0, 0.0, 0.0, 0.0, 0.0, -0.1, 0.0).wave_a.wet
+}
+
+test "iris fibres join up where the circle closes" {
+    for i in 0..20 {
+        let turn = 0.001 * i.to_f64()
+        assert std.f64.abs(fibre(-turn, 72, 21) - fibre(1.0 - turn, 72, 21)) < 0.000001
+    }
+}

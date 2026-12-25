@@ -8,15 +8,15 @@ product mark is the Ocellus in `assets/brand/` (see `DESIGN.md` 6.5).
 module has no imports, so it can only compute frames. `src/ui/splash.ts` owns
 input, timing and terminal state.
 
-After an edit, rebuild with Blood 0.0.22 and a linker that provides `wasm-ld`:
+After an edit, rebuild with Blood 0.0.22 and a linker that provides `wasm-ld`. From the
+repository root:
 
 ```sh
-cd assets/splash
-blood check && blood test
-blood build eyeball.frame --target wasm32-unknown-unknown --emit cdylib -o /tmp/eyeball.wasm
-cd ../..
-node scripts/build-splash.mjs /tmp/eyeball.wasm
-npm run build
+rm -f /tmp/eyeball.wasm
+(cd assets/splash && blood check && blood test &&
+  blood build eyeball.frame --target wasm32-unknown-unknown --emit cdylib -o /tmp/eyeball.wasm) &&
+  node scripts/build-splash.mjs /tmp/eyeball.wasm &&
+  npm run build
 ```
 
 A unit test fails if a `.blood` file changes without this rebuild.
