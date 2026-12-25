@@ -396,7 +396,8 @@ export function buildReportAssets(files = buildBrand(), root = ROOT) {
     '',
     `export const EMPTY_STATES: Record<string, { light: string; dark: string }> = ${lit(empty)}`,
     '',
-    `export const MARK_SVG = ${lit(text('mark.svg'))}`,
+    '/** The still 24 px mark: the report header is far below the 48 px where the mark may move. */',
+    `export const MARK_SVG = ${lit(text('mark-24.svg'))}`,
     '',
   ].join('\n')
 }
