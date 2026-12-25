@@ -62,6 +62,8 @@ describe('parseReviewPolicy', () => {
     expect(() => parseReviewPolicy('lang-packs: maybe')).toThrow(/must be true or false/)
     expect(() => parseReviewPolicy('## Rules\nnot a bullet')).toThrow(/must be a "- <glob>: <rule>" bullet/)
     expect(() => parseReviewPolicy('## Rules\n- `src/**` missing colon')).toThrow(/bullet/)
+    expect(() => parseReviewPolicy('## Rules\n- `src/**: unmatched tick')).toThrow(/bullet/)
+    expect(() => parseReviewPolicy('## Rules\n- src/**`: unmatched tick')).toThrow(/bullet/)
     expect(() => parseReviewPolicy('## Rules\n# silently dropped heading')).toThrow(
       /unsupported heading in Rules section/,
     )

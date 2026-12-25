@@ -335,7 +335,7 @@ export async function cmdCodeReview(args, ctx, deps, internal = {}) {
         const basePolicy = await loadBaseReviewPolicy({
             cwd: fixtureDir ?? ctx.cwd,
             baseSha: prMetaEarly?.baseSha,
-            github: fixtureDir === undefined && localBaseRef === undefined
+            github: fixtureDir === undefined && localBaseRef === undefined && localReview === undefined
                 ? { repo: repoName, token: ghToken, ctx }
                 : undefined,
             exec: deps.exec,

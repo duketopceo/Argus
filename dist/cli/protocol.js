@@ -77,6 +77,10 @@ export async function cmdProtocol(args, ctx, deps) {
         ctx.out(PROTOCOL_USAGE);
         return 0;
     }
+    if (values.base !== undefined && values.base.trim() === '') {
+        usageError(ctx, 'protocol', '--base requires a non-empty ref', 'argus-reviewer protocol show --base main');
+        return 2;
+    }
     const trustResult = await resolveCheckoutTrust(ctx);
     const config = await loadCliConfig(ctx, trustResult.trust);
     const exec = deps.exec ?? defaultExec;

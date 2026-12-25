@@ -259,6 +259,38 @@ describe('runReceipt', () => {
     }
   })
 
+  it('loads base REVIEW.md from git for preloaded local reviews even with a GitHub token', async () => {
+    const dir = await initRepo()
+    await commit(
+      dir,
+      {
+        'argus-reviewer.config.json': CONFIG_JSON,
+        'src/base.ts': 'export const base = "BASE_ONLY_CONTENT"\n',
+        'REVIEW.md': '## Rubric\nBASE_POLICY_RUBRIC_SENTINEL\n',
+      },
+      'base with policy',
+    )
+    await commit(dir, { 'src/head.ts': 'export const head = "HEAD_ONLY_CONTENT"\n' }, 'head')
+    const fetchSpy = vi.fn(async () => new Response('missing', { status: 404 }))
+    vi.stubGlobal('fetch', fetchSpy)
+    const out = outCollector()
+    const model = new StubClient([PASS])
+    const result = await runReceipt({
+      cwd: dir,
+      env: minEnv({ GITHUB_TOKEN: 'test-token' }),
+      out: out.out,
+      err: out.out,
+      apiKey: SENTINEL,
+      config: await configFor(dir),
+      createClient: () => model,
+    })
+    expect(result).toMatchObject({ kind: 'success' })
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(JSON.stringify(model.calls.map((call) => call.messages))).toContain(
+      'BASE_POLICY_RUBRIC_SENTINEL',
+    )
+  })
+
   it('omits secret-like untracked files from the worktree receipt diff', async () => {
     const dir = await initRepo()
     await commit(dir, { 'src/base.ts': 'export const base = 1\n' }, 'base')

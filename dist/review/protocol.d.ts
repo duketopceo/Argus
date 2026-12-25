@@ -1,6 +1,7 @@
 import { type ReviewProfile } from './packs.js';
 export declare const REVIEW_POLICY_FILE = "REVIEW.md";
 export declare const REVIEW_PROTOCOL_SCHEMA_VERSION: 1;
+export declare const MAX_POLICY_BYTES: number;
 export interface ReviewInstruction {
     glob: string;
     rule: string;

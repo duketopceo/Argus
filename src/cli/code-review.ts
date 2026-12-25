@@ -408,7 +408,7 @@ export async function cmdCodeReview(
       cwd: fixtureDir ?? ctx.cwd,
       baseSha: prMetaEarly?.baseSha,
       github:
-        fixtureDir === undefined && localBaseRef === undefined
+        fixtureDir === undefined && localBaseRef === undefined && localReview === undefined
           ? { repo: repoName, token: ghToken, ctx }
           : undefined,
       exec: deps.exec,

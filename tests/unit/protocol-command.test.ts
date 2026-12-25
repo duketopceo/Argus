@@ -115,6 +115,13 @@ describe('argus protocol show', () => {
     expect(result.out).toContain('CONFIG_INVALID')
   })
 
+  it('rejects an explicitly empty --base operand', async () => {
+    const { dir } = await policyRepo()
+    const result = await run(['protocol', 'show', '--base', '', '--json'], dir)
+    expect(result.code).toBe(2)
+    expect(result.out + result.err).toContain('--base')
+  })
+
   it('prints human-readable provenance and fails on an unknown base ref', async () => {
     const { dir } = await policyRepo()
     const human = await run(['protocol', 'show', '--base', 'main'], dir)

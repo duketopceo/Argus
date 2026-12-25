@@ -22,8 +22,9 @@ export declare function readReviewPolicyFromGit(cwd: string, sha: string, exec?:
 /**
  * Load the declarative policy from the review's base commit. GitHub PR mode
  * fetches the blob at that exact SHA first (shallow PR checkouts may not
- * contain the base object); fixture/local mode and API failures fall back to
- * git. A parse error throws so an invalid base policy fails closed.
+ * contain the base object); fixture/local mode, API failures, and ambiguous
+ * 404s fall back to git so absence is confirmed against the commit. A parse
+ * error throws so an invalid base policy fails closed.
  */
 export declare function loadBaseReviewPolicy(input: LoadBasePolicyInput): Promise<ReviewPolicySource>;
 export {};

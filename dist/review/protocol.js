@@ -3,7 +3,7 @@ import { parseInstructions } from '../config.js';
 import { isReviewProfile } from './packs.js';
 export const REVIEW_POLICY_FILE = 'REVIEW.md';
 export const REVIEW_PROTOCOL_SCHEMA_VERSION = 1;
-const MAX_POLICY_BYTES = 64 * 1024;
+export const MAX_POLICY_BYTES = 64 * 1024;
 const MAX_POLICY_RULES = 200;
 const MAX_RUBRIC_CHARS = 20_000;
 function uniqueProfiles(values) {
@@ -23,7 +23,7 @@ function parseRuleBullet(line, index) {
         throw new Error(`REVIEW.md Rules line ${index} must be a "- <glob>: <rule>" bullet`);
     }
     const body = bullet[1] ?? '';
-    const match = /^(?:`([^`]+)`|([^:]+?))\s*:\s*(.+)$/.exec(body);
+    const match = /^(?:`([^`]+)`|([^:`]+?))\s*:\s*(.+)$/.exec(body);
     const glob = (match?.[1] ?? match?.[2] ?? '').trim();
     const rule = (match?.[3] ?? '').trim();
     if (glob === '' || rule === '') {

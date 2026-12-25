@@ -57,6 +57,14 @@ describe('readReviewPolicyFromGit', () => {
     expect(source.status).toBe('absent')
     expect(source.baseSha).toBe(baseSha)
   })
+
+  it('rejects an oversized base REVIEW.md before git show hits its output cap', async () => {
+    const { dir, baseSha } = await repoWithPolicy(
+      `## Rubric\n${'x'.repeat(4 * 1024 * 1024)}`,
+      '## Rules\n- `src/**`: head rule\n',
+    )
+    await expect(readReviewPolicyFromGit(dir, baseSha)).rejects.toThrow(/exceeds/)
+  })
 })
 
 describe('loadBaseReviewPolicy', () => {
@@ -89,7 +97,7 @@ describe('loadBaseReviewPolicy', () => {
     expect(calls[0]?.init?.headers).toMatchObject({ Authorization: 'Bearer test-token' })
   })
 
-  it('treats a 404 from the base SHA as absent', async () => {
+  it('falls back to git when the contents API reports 404', async () => {
     const { dir, baseSha } = await repoWithPolicy(
       '## Rules\n- `src/**`: base rule\n',
       '## Rules\n- `src/**`: head rule\n',
@@ -105,7 +113,43 @@ describe('loadBaseReviewPolicy', () => {
         fetchImpl,
       },
     })
+    expect(source.status).toBe('loaded')
+    expect(source.policy.instructions).toEqual([{ glob: 'src/**', rule: 'base rule' }])
+  })
+
+  it('treats 404 as absent only when git confirms REVIEW.md is absent', async () => {
+    const { dir, baseSha } = await repoWithPolicy(
+      undefined,
+      '## Rules\n- `src/**`: head rule\n',
+    )
+    const fetchImpl: PolicyFetch = async () => new Response('missing', { status: 404 })
+    const source = await loadBaseReviewPolicy({
+      cwd: dir,
+      baseSha,
+      github: {
+        repo: 'owner/repo',
+        token: 'test-token',
+        ctx: { err: () => {}, env: {} },
+        fetchImpl,
+      },
+    })
     expect(source.status).toBe('absent')
+  })
+
+  it('returns unavailable on 404 when git cannot resolve the base commit', async () => {
+    const fetchImpl: PolicyFetch = async () => new Response('missing', { status: 404 })
+    const source = await loadBaseReviewPolicy({
+      cwd: tmpdir(),
+      baseSha: 'a'.repeat(40),
+      github: {
+        repo: 'owner/repo',
+        token: 'test-token',
+        ctx: { err: () => {}, env: {} },
+        fetchImpl,
+      },
+    })
+    expect(source.status).toBe('unavailable')
+    expect(source.detail).toContain('GitHub contents API returned 404')
   })
 
   it('falls back to git when the contents API fails non-404', async () => {
