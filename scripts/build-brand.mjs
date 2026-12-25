@@ -56,6 +56,7 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Resvg } from '@resvg/resvg-js'
 import { optimize } from 'svgo'
+import { readEyeMotionCss } from './build-eye-motion.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const SRC_DIR = 'assets/brand/src'
@@ -139,6 +140,13 @@ function colorize(svg, hex) {
   return svg.replaceAll('currentColor', hex)
 }
 
+/** Inline the generated eye motion only in full-mark exports. */
+function withMotion(svg, css) {
+  const at = svg.lastIndexOf('</svg>')
+  if (at === -1) throw new Error('mark export has no closing svg tag')
+  return `${svg.slice(0, at)}<style>${css}</style>${svg.slice(at)}`
+}
+
 function renderPng(svg, fit) {
   return Buffer.from(
     new Resvg(svg, { fitTo: fit, font: { loadSystemFonts: false } }).render().asPng(),
@@ -157,7 +165,11 @@ const kindOf = (rel) => {
  * Build every export in memory. Returns a Map of path (relative to
  * assets/brand/export/) to Buffer, in a stable order.
  */
-export function buildBrand(masters = readMasters(), colors = readThemeColors()) {
+export function buildBrand(
+  masters = readMasters(),
+  colors = readThemeColors(),
+  motionCss = readEyeMotionCss(),
+) {
   const files = new Map()
   const optimized = new Map()
   const glyphs = masters.filter((m) => m.rel.startsWith(GLYPH_PREFIX))
@@ -169,10 +181,11 @@ export function buildBrand(masters = readMasters(), colors = readThemeColors()) 
     const opt = svgoOptimize(svg)
     optimized.set(rel, opt)
     const stem = rel.replace(/\.svg$/, '')
-    files.set(`${stem}.svg`, Buffer.from(opt))
+    const out = rel === 'mark.svg' ? withMotion(opt, motionCss) : opt
+    files.set(`${stem}.svg`, Buffer.from(out))
     const role = kindOf(rel) === 'mark' ? 'accent' : 'ink'
     for (const theme of THEMES)
-      files.set(`${stem}-${theme}.svg`, Buffer.from(colorize(opt, colors[theme][role])))
+      files.set(`${stem}-${theme}.svg`, Buffer.from(colorize(out, colors[theme][role])))
   }
   for (const rel of optimized.keys()) {
     const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : ''
