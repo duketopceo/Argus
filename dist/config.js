@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { rewriteReadOnlySpecifiers } from './config-ts.js';
 import { DEFAULT_REVIEW_EXCLUDE } from './review/scope.js';
 import { REVIEW_RULE_IDS } from './review/rules.js';
 import { isReviewProfile } from './review/packs.js';
@@ -522,30 +523,43 @@ export async function loadConfig(cwd, opts) {
                 // Always transpile .ts to a temp .mjs rather than importing natively:
                 // Node's built-in type stripping resolves the module type from the
                 // *consumer's* package.json, so a CommonJS consumer makes ESM config
-                // fail with 'Cannot use import statement'. The transpiled file is
-                // written next to the config (removed after import) so relative
-                // imports and node_modules resolution behave like the original file;
-                // the package self-import is rewritten to this module's own index so
-                // global/npx installs resolve it too.
+                // fail with 'Cannot use import statement'. Normally the transpiled
+                // file sits next to the config (removed after import) so relative
+                // imports and node_modules resolution behave like the original file.
+                // Doctor passes readOnly: write in os.tmpdir() instead and rewrite
+                // module specifiers to file URLs rooted at the config's directory.
                 const ts = await import('typescript');
-                const { readFile, writeFile, rm } = await import('node:fs/promises');
+                const { mkdtemp, readFile, writeFile, rm } = await import('node:fs/promises');
                 const { join, dirname } = await import('node:path');
                 const source = await readFile(file, 'utf8');
-                const js = ts
+                let js = ts
                     .transpileModule(source, {
                     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
                 })
                     .outputText.replace(/(['"])argus-reviewer-e2e\1/g, 
                 // package.json exports '.' → dist/api.js (sibling of this file)
                 JSON.stringify(new URL('./api.js', import.meta.url).href));
-                const out = join(dirname(file), `.argus-config-${process.pid}-${Date.now()}.mjs`);
+                let out;
+                let cleanup;
+                if (opts.readOnly === true) {
+                    const { tmpdir } = await import('node:os');
+                    const tempDir = await mkdtemp(join(tmpdir(), 'argus-config-'));
+                    out = join(tempDir, 'config.mjs');
+                    cleanup = () => rm(tempDir, { recursive: true, force: true });
+                }
+                else {
+                    out = join(dirname(file), `.argus-config-${process.pid}-${Date.now()}.mjs`);
+                    cleanup = () => rm(out, { force: true });
+                }
                 let mod;
                 try {
+                    if (opts.readOnly === true)
+                        js = await rewriteReadOnlySpecifiers(js, file, ts);
                     await writeFile(out, js, 'utf8');
                     mod = (await import(pathToFileURL(out).href));
                 }
                 finally {
-                    await rm(out, { force: true }).catch(() => undefined);
+                    await cleanup().catch(() => undefined);
                 }
                 const exported = mod.default ?? mod;
                 return finish(exported);

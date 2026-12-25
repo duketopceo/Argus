@@ -40,7 +40,7 @@ export async function readCheckoutSha(cwd, exec = defaultExec) {
     return sha;
 }
 /** Classify the relationship between API/fixture head identity and the checkout. */
-export function classifyHeadBinding(intendedSha, checkoutSha, source) {
+export function classifyHeadBinding(intendedSha, checkoutSha, source, opts = {}) {
     if (source === 'fixture') {
         return {
             intendedSha,
@@ -56,7 +56,7 @@ export function classifyHeadBinding(intendedSha, checkoutSha, source) {
             checkoutSha,
             status: 'not_applicable',
             source,
-            detail: 'local diff is bound to the working tree, not a pushed head',
+            detail: opts.localDetail ?? 'local diff is bound to the working tree, not a pushed head',
         };
     }
     if (intendedSha === undefined || intendedSha === '') {

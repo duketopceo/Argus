@@ -1,9 +1,28 @@
 import { DEFAULT_BUDGET_USD, resolveConfig } from '../config.js'
 import { defaultExec, detectEnvironment, type EnvironmentReport } from '../detect.js'
-import { DEFAULT_BRANCH as DEFAULT_PR_BRANCH, validateRepo, validateBranch, initPr } from '../onboarding/pr.js'
+import { runOnboardingFlow, type OnboardingFlowOptions } from '../onboarding/flow.js'
+import { buildGhSecretEnv } from '../onboarding/secrets.js'
+import type { RepoOrigin } from '../onboarding/origin.js'
+import {
+  CONFIG_NAMES,
+  DEFAULT_BRANCH as DEFAULT_PR_BRANCH,
+  validateRepo,
+  validateBranch,
+  initPr,
+  type InitPrPreparation,
+} from '../onboarding/pr.js'
 import { renderScaffold, scaffoldChecklist } from '../onboarding/scaffold.js'
 import { inForeground, playSplash, splashColours } from '../ui/splash.js'
-import { type Ctx, type CliDeps, keepAliveInteractive, usageError, reportError } from './shared.js'
+import {
+  type Ctx,
+  type CliDeps,
+  keepAliveInteractive,
+  usageError,
+  reportError,
+  isInteractiveOnboarding,
+  resolveCheckoutTrust,
+  loadCliConfig,
+} from './shared.js'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -25,7 +44,8 @@ Then reports which optional features your environment already supports
 Options:
   --force   Overwrite files that already exist
   --pr      Open an onboarding pull request instead of writing files here
-            (uses your git and gh; never reads or sends your OpenRouter key)
+            (uses your git and gh; interactive mode can write the repository
+            secret only after explicit confirmation)
   --repo <owner/name>   With --pr: confirm the target (must match origin)
   --branch <name>       With --pr: branch to use (default argus/onboarding)
   --no-splash   Skip the closing animation (also ARGUS_NO_SPLASH=1)
@@ -33,6 +53,28 @@ Options:
 
 --pr refuses to overwrite existing files and, if the branch or an open PR
 already exists, reports it instead of creating another.`
+
+function onboardingFlowOptions(
+  ctx: Ctx,
+  deps: CliDeps,
+  config: Parameters<typeof runOnboardingFlow>[0]['config'],
+  origin?: RepoOrigin,
+): OnboardingFlowOptions {
+  return {
+    cwd: ctx.cwd,
+    env: ctx.env,
+    out: ctx.out,
+    err: ctx.err,
+    config,
+    exec: deps.exec ?? defaultExec,
+    ...(deps.prompt !== undefined ? { prompt: deps.prompt } : {}),
+    ...(deps.openBrowser !== undefined ? { openBrowser: deps.openBrowser } : {}),
+    ...(deps.fetch !== undefined ? { fetch: deps.fetch } : {}),
+    ...(deps.now !== undefined ? { now: deps.now } : {}),
+    ...(deps.createClient !== undefined ? { createClient: deps.createClient } : {}),
+    ...(origin !== undefined ? { origin } : {}),
+  }
+}
 
 /** `argus-reviewer init --pr` — open an onboarding PR through local git + gh. */
 async function cmdInitPr(
@@ -51,6 +93,7 @@ async function cmdInitPr(
     usageError(ctx, 'init', invalid, 'argus-reviewer init --help')
     return 2
   }
+  const interactive = isInteractiveOnboarding(ctx, deps)
   try {
     const result = await initPr({
       cwd: ctx.cwd,
@@ -58,16 +101,56 @@ async function cmdInitPr(
       repo: values.repo,
       branch,
       budgetUsd: DEFAULT_BUDGET_USD,
+      ...(interactive
+        ? {
+            prepare: async (origin: RepoOrigin): Promise<InitPrPreparation> => {
+              const trustResult = await resolveCheckoutTrust(ctx)
+              const config = await loadCliConfig(ctx, trustResult.trust)
+              if (CONFIG_NAMES.some((n) => existsSync(join(ctx.cwd, n)))) {
+                ctx.out(
+                  'Warning: the onboarding PR intentionally omits your local config; post-merge settings may differ from the local preflight config.',
+                )
+              }
+              const flow = await runOnboardingFlow(onboardingFlowOptions(ctx, deps, config, origin))
+              if (flow.kind === 'hard-failure' || flow.kind === 'auth-failure') {
+                return { kind: 'stop', code: 1 }
+              }
+              if (flow.kind === 'auth-cancel') return { kind: 'stop', code: 0 }
+              return {
+                kind: 'continue',
+                exitCode: flow.kind === 'success' ? 0 : 1,
+                onboarding: flow.body,
+              }
+            },
+          }
+        : {}),
     })
+    if (result.kind === 'stopped') return result.code
     ctx.out(
       result.kind === 'existing'
         ? `onboarding PR already open for ${result.repo} (${result.branch}): ${result.url}`
         : `opened onboarding PR for ${result.repo} (${result.branch}): ${result.url}`,
     )
-    ctx.out(
-      'Add OPENROUTER_API_KEY as a repository secret before merging; this command never reads it.',
-    )
-    return 0
+    if (result.kind === 'existing') {
+      ctx.out(
+        'Add OPENROUTER_API_KEY as a repository secret before merging if it is not already configured.',
+      )
+      return 0
+    }
+    if (result.onboarding?.secretConfigured === true) {
+      ctx.out(
+        'Repository secret OPENROUTER_API_KEY is configured. Local shell runs still need their own OPENROUTER_API_KEY.',
+      )
+    } else if (result.onboarding !== undefined) {
+      ctx.out(
+        'Repository secret OPENROUTER_API_KEY is not set. Add it as a repository secret before merging.',
+      )
+    } else {
+      ctx.out(
+        'Add OPENROUTER_API_KEY as a repository secret before merging. Noninteractive init --pr did not read your key.',
+      )
+    }
+    return result.exitCode
   } catch (e) {
     reportError(ctx, e, 'init --pr', 'COMMAND_FAILED')
     return 1
@@ -113,17 +196,32 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
   // (e.g. an Agent Zero instance → heal: 'a0').
   const env = await detectEnvironment(ctx.env, {
     ...(deps.exec !== undefined ? { exec: deps.exec } : {}),
+    ghBaseEnv: buildGhSecretEnv(ctx.env),
   })
 
-  const configNames = [
-    'argus-reviewer.config.ts',
-    'argus-reviewer.config.json',
-    'vision-e2e.config.ts',
-    'vision-e2e.config.json',
-  ]
-  const hasConfig = configNames.some((n) => existsSync(join(ctx.cwd, n)))
+  const hasConfig = CONFIG_NAMES.some((n) => existsSync(join(ctx.cwd, n)))
   const includeConfig = !hasConfig || values.force
   const files = renderScaffold({ a0Host: env.a0.host, includeConfig })
+
+  // A short finish once everything is written and printed. Leaving it shows the output again.
+  const finish = async (): Promise<number> => {
+    const terminal = deps.terminal ?? (deps.out === undefined ? process : undefined)
+    const colours = terminal === undefined ? 0 : splashColours(ctx.env, terminal)
+    if (
+      terminal !== undefined &&
+      includeConfig &&
+      !values['no-splash'] &&
+      !ctx.json &&
+      style.enabled &&
+      keepAliveInteractive(ctx) &&
+      colours > 0 &&
+      (deps.terminal !== undefined || (await inForeground()))
+    ) {
+      const outcome = await playSplash({ terminal, colours, share: passedShare(env) })
+      if (outcome === 'interrupted') return 130
+    }
+    return 0
+  }
 
   // DESIGN.md 7.8: a three-step checklist (files, environment, next
   // command) around the unchanged "What runs and what it costs" block.
@@ -142,6 +240,24 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
     await mkdir(join(path, '..'), { recursive: true })
     await writeFile(path, content, 'utf8')
     ctx.out(row('passed', `wrote ${rel}`))
+  }
+
+  if (isInteractiveOnboarding(ctx, deps)) {
+    let config: Parameters<typeof runOnboardingFlow>[0]['config']
+    try {
+      const trustResult = await resolveCheckoutTrust(ctx)
+      config = await loadCliConfig(ctx, trustResult.trust)
+    } catch (e) {
+      reportError(ctx, e, 'init', 'CONFIG_INVALID')
+      return 1
+    }
+    ctx.out('')
+    for (const line of scaffoldChecklist(DEFAULT_BUDGET_USD)) ctx.out(line)
+    ctx.out('')
+    ctx.out(style.bold('2. Authorize a key, verify setup, and run a first review'))
+    const flow = await runOnboardingFlow(onboardingFlowOptions(ctx, deps, config))
+    if (flow.kind !== 'success' && flow.kind !== 'auth-cancel') return 1
+    return finish()
   }
 
   ctx.out('')
@@ -196,21 +312,5 @@ export async function cmdInit(args: string[], ctx: Ctx, deps: CliDeps): Promise<
     ctx.out(style.dim('    verify --a0 and heal: a0 are opt-in; suggestions are in the config.'))
   }
 
-  // A short finish once everything is written and printed. Leaving it shows the checklist again.
-  const terminal = deps.terminal ?? (deps.out === undefined ? process : undefined)
-  const colours = terminal === undefined ? 0 : splashColours(ctx.env, terminal)
-  if (
-    terminal !== undefined &&
-    includeConfig &&
-    !values['no-splash'] &&
-    !ctx.json &&
-    style.enabled &&
-    keepAliveInteractive(ctx) &&
-    colours > 0 &&
-    (deps.terminal !== undefined || (await inForeground()))
-  ) {
-    const outcome = await playSplash({ terminal, colours, share: passedShare(env) })
-    if (outcome === 'interrupted') return 130
-  }
-  return 0
+  return finish()
 }

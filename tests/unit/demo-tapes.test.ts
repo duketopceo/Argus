@@ -112,10 +112,12 @@ describe('seeded demo flow cache', () => {
 describe('casts in the docs', () => {
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
   const quickstart = readFileSync(join(ROOT, 'docs/quickstart.md'), 'utf8')
+  const onboarding = readFileSync(join(ROOT, 'docs/onboarding.md'), 'utf8')
 
   it.each(tapes.map((t) => t.replace('.tape', '')))('embeds %s.gif within the 3 MB budget', (name) => {
     const rel = `docs/assets/demo/${name}.gif`
     if (name === 'verify') expect(quickstart).toContain(`src="assets/demo/${name}.gif"`)
+    else if (name === 'init') expect(onboarding).toContain(`src="assets/demo/${name}.gif"`)
     else expect(readme).toContain(`src="${rel}"`)
     expect(statSync(join(ROOT, rel)).size).toBeLessThanOrEqual(3 * 1024 * 1024)
   })

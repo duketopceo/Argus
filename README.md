@@ -20,18 +20,22 @@ Came for the eye? [It's down here](#the-eye).
 
 ## Install
 
-You need Node 20.19 or later, `git`, the [GitHub CLI](https://cli.github.com) (`gh auth login`) and an OpenRouter key. In your repository:
+You need Node 20.19 or later, `git` and the [GitHub CLI](https://cli.github.com) (`gh auth login`). In your repository:
 
 ```bash
 npx -y github:duketopceo/Argus init --pr
-gh secret set OPENROUTER_API_KEY
 ```
 
-The first command opens a pull request with the workflows, a config and a smoke test. The second asks for your key and stores it as a repository secret. Merge the pull request, and later ones from branches in your repository get a review. GitHub does not share secrets with pull requests from forks or Dependabot, so Argus cannot review those by default.
+In a terminal, it walks you through setup:
 
-`init --pr` never overwrites a file and never reads your key. To get the files in your working tree without a pull request, leave out `--pr`. Options, defaults and what is sent to the model provider: [`docs/onboarding.md`](docs/onboarding.md).
+1. Uses the `OPENROUTER_API_KEY` in your shell, or opens OpenRouter so you can create a key with a $5 limit.
+2. Asks before it saves that key as a repository secret.
+3. Reviews your last commit, so you see a real result. This is billed to your key and capped at $1 by default.
+4. Opens a pull request with the workflows, a config and a smoke test. It never overwrites a file.
 
-<img src="docs/assets/demo/init.gif" width="1100" alt="Terminal: argus-reviewer init writes the config, a smoke test and two workflow files, then checks the environment. The OpenRouter key is reported as not set, Playwright chromium is found, and the default lane is code review." />
+Merge that pull request, and later ones from branches in your repository get a review. GitHub does not share secrets with pull requests from forks or Dependabot, so Argus cannot review those by default.
+
+If you did not save the key in step 2, run `gh secret set OPENROUTER_API_KEY`. To get the files in your working tree without a pull request, leave out `--pr`. Options, defaults and what is sent to the model provider: [`docs/onboarding.md`](docs/onboarding.md).
 
 ## What lands on your PR
 
@@ -111,11 +115,11 @@ In Greek myth, Argus was the watchman with a hundred eyes. Hera moved them to th
 The eye is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. The clip is a longer showreel. When `argus-reviewer init` finishes, the same eye plays for three seconds without the peacock tail, and any key skips it. It is on `main` now and reaches npm with the next release. To see it today, in a color terminal of at least 60x20:
 
 ```bash
-mkdir eye && cd eye
+cd "$(mktemp -d)"
 npx -y github:duketopceo/Argus init
 ```
 
-That writes four setup files into the new `eye` folder, which you can delete afterwards. Source: [`assets/splash/`](assets/splash/) for the terminal eye, [`assets/showcase/`](assets/showcase/) for the clip above.
+That writes four setup files into a new temporary folder. If it asks about an OpenRouter key, press Enter to skip. Source: [`assets/splash/`](assets/splash/) for the terminal eye, [`assets/showcase/`](assets/showcase/) for the clip above.
 
 ## Contributing
 

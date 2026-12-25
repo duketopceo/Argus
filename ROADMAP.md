@@ -16,8 +16,6 @@ is not released yet is under "Unreleased" in [`CHANGELOG.md`](CHANGELOG.md).
 
 - Policy loaded from the base branch, so a pull request cannot loosen its own
   review rules ([#238](https://github.com/duketopceo/Argus/pull/238)).
-- Setup that ends with a real first review
-  ([#241](https://github.com/duketopceo/Argus/pull/241)).
 - Retry and fallback when a model times out on a large pull request
   ([#240](https://github.com/duketopceo/Argus/issues/240)).
 - Hosted GitHub App: built, waiting for public registration.

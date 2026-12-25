@@ -6,6 +6,11 @@ pre-1.0; breaking changes may ship without a major bump until `1.0.0`.
 ## [Unreleased]
 
 ### Added
+- **Guided setup** — in a terminal, `init` and `init --pr` check your OpenRouter
+  key and models, can create a key with a $5 limit and a 30-day expiry, ask
+  before saving the repository secret, and run a billed first review. In CI or
+  a pipe they still only write files. `argus-reviewer doctor` diagnoses a setup
+  without changing anything (#241).
 - **Review health status** — `argus-reviewer/health` says whether Argus reviewed
   this commit, separately from what it found. A missing key, a timeout or a
   moved head is a failure, never a silent pass. `enabled: 'false'` turns

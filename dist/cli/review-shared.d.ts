@@ -14,14 +14,11 @@ import { type ValidationAudit } from '../review/validate.js';
 import { CallCost } from '../vision/cost.js';
 import { JsonSchema, Message, type ToolCallRecord } from '../vision/openrouter.js';
 import { type Ctx } from './shared.js';
+import { type PrFile } from './local-diff.js';
+export { filesFromUnifiedDiff, loadLocalDiff, type LocalDiffScope, type LoadedLocalDiff, type PreloadedLocalReview, type PrFile } from './local-diff.js';
 /** A path relative to the working directory when it lives inside it. */
 export declare function displayPath(ctx: Ctx, path: string): string;
 export declare const CODE_REVIEW_SCHEMA: JsonSchema;
-export interface PrFile {
-    filename: string;
-    previous_filename?: string;
-    patch?: string;
-}
 export interface ReviewFinding {
     file: string;
     line?: number;
@@ -185,6 +182,8 @@ export interface CodeReviewReport {
     tokens: number;
     model: string;
     budgetExceeded: boolean;
+    /** Why a skipped run stopped before producing a review, when known. */
+    skipReason?: string;
     /** Identity relationship between the report source and checkout. */
     headBinding?: HeadBinding;
     /** The reviewed range on local-diff runs (`--base`) and PR runs
@@ -239,12 +238,6 @@ export interface IncrementalBaseline {
  */
 export declare function resolveIncrementalBaseline(repo: string, pr: string, headSha: string, token: string, ctx: Ctx): Promise<IncrementalBaseline>;
 /**
- * Split `git diff` text into per-file PrFile entries — the local-diff
- * equivalent of the PR-files API response (which also reports `patch`
- * per file). `+++ b/` names new/copied files; `--- a/` covers deletions.
- */
-export declare function filesFromUnifiedDiff(diff: string): PrFile[];
-/**
  * `--fixture <dir>` seam: the dir is a real git repo with an
  * `argus-fixture-base` ref (the merge base) and HEAD at the PR head —
  * scripts/demo.mjs materializes it. Returns the same diff/files/meta
@@ -257,28 +250,6 @@ export declare function loadFixture(dir: string, exec?: ExecFn): Promise<{
     diff: string;
 } | {
     skipped: string;
-}>;
-/**
- * `--base <ref>` seam: review the local diff with zero GitHub context —
- * the canonical "review my work" path for agents and local users.
- * The diff runs merge-base against the WORKING TREE so committed and
- * uncommitted changes both land; a clean checkout reduces to base..HEAD.
- * `git diff` never names untracked files, so each is materialized through
- * `git diff --no-index /dev/null <file>` — a new file the agent just wrote
- * is precisely the local-change case. The index is never touched
- * (`git add -N`/`stash` would mutate the user's repo state).
- */
-export declare function loadLocalDiff(cwd: string, baseRef: string, exec?: ExecFn, opts?: {
-    excludeDirs?: string[];
-}): Promise<{
-    files: PrFile[];
-    meta: PrMeta & {
-        headSha: string;
-        baseSha: string;
-    };
-    diff: string;
-} | {
-    error: string;
 }>;
 export declare function buildPatchChunks(files: PrFile[], contexts?: Record<string, string>): string[];
 export declare function buildCodeReviewMessages(repo: string, pr: string, patchText: string, chunkIndex?: number, totalChunks?: number, profiles?: readonly string[], instructions?: readonly string[], langIds?: readonly string[]): Message[];
