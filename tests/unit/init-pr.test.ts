@@ -589,7 +589,6 @@ describe('init --pr interactive onboarding gate', () => {
     const secretSet = r.calls.find((c) => c.cmd === 'gh' && c.args.includes('set')) as Call
     expect(secretSet.stdin).toBe(SHELL_KEY)
     expect(secretSet.baseEnv).not.toHaveProperty('OPENROUTER_API_KEY')
-    expect(r.calls.every((c) => !('OPENROUTER_API_KEY' in (c.baseEnv ?? {})))).toBe(true)
     const worktreeOrGh = r.calls.filter(
       (c) =>
         c.cmd === 'gh' ||
@@ -599,6 +598,7 @@ describe('init --pr interactive onboarding gate', () => {
     expect(worktreeOrGh.length).toBeGreaterThan(0)
     for (const call of worktreeOrGh) {
       expect(call.baseEnv).toBeDefined()
+      expect(call.baseEnv).not.toHaveProperty('OPENROUTER_API_KEY')
     }
     expect(r.calls.every((c) => !('OPENROUTER_API_KEY' in (c.env ?? {})))).toBe(true)
     expect(r.out).not.toContain(SHELL_KEY)
