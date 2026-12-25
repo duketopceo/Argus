@@ -757,20 +757,43 @@ renders a sample comment into the terminal.
 
 ### 7.9 Commit status (S3). P1
 
-The surface is a commit status, not a check run: `context: argus-reviewer`,
-`target_url` = the workflow run page. A check run would need `checks: write`,
-which fork tokens lack.
+The surface is commit statuses, not check runs, with `target_url` = the
+workflow run page. A check run would need `checks: write`, which fork tokens
+lack. Two contexts separate availability from findings:
 
-The description mirrors the comment's verdict line in compact form —
-`<glyph> <verdict> · <n> findings · $<total>` — built from the same sources
-as the sticky header. GitHub caps descriptions at 140 characters, so
-trailing segments drop whole (` · `-joined), and a lone overflowing first
-segment truncates on a code-point boundary with an ellipsis.
+- `argus-reviewer/health`: did Argus review this head? `success` for a
+  completed clean review or a findings report. `failure` for every
+  did-not-run case: missing key, auth rejected, quota or rate limit, model
+  unavailable, runtime error, stale or missing report, head moved, or no
+  reviewable lanes. `failure` is always the availability failure, never a
+  finding. Published only for exact `pull_request` runs and bound to the
+  live PR head read with `pulls.get`. If the head moved after the review,
+  the failure posts on the new head.
+- `argus-reviewer`: the findings status. `failure` when findings are
+  reported; `neutral` or `success` when the review is clean. Completed
+  reviews still publish this status on `push` and `issue_comment`.
+  `pull_request_target` publishes neither status.
 
-State mapping: a `failure` conclusion posts `failure`; everything else —
-including `skip` — posts `success` with the label carrying the nuance.
-Commit statuses have no `neutral`, and a `pending` skip would wedge a
-required check forever.
+The `enabled` input is an explicit opt-out: review-producing steps are
+gated on it, but the post step still runs and publishes a skipped-by-design
+health `success`. Skipping the workflow or job via `run` stays fail-closed,
+because no status is published. Health applies only to `pull_request`;
+issue-comment mention replies publish no health status.
+
+The description mirrors the comment label in compact form and stays within
+the 140-character GitHub limit:
+
+- clean: `● passed · clean review`
+- findings: `● passed · findings reported`
+- explicit skip: `– skipped by design · <reason>`
+- did not run: `◌ did not run · <cause> · <hint>`
+
+Require `argus-reviewer/health` in branch protection, not `argus-reviewer`.
+GitHub statuses are keyed by context and SHA, so an older findings status on
+the same SHA can survive a later run that leaves findings unset. Health is
+the current-run answer; a required findings status would block by design.
+Commit statuses have no neutral availability state, and `pending` would
+wedge a required check forever.
 
 ---
 

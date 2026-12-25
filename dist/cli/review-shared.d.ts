@@ -4,6 +4,7 @@ import { type Evidence } from '../evidence/link.js';
 import { type GenerateLaneResult } from '../probe/generate.js';
 import { type ProbeRecord } from '../probe/queue.js';
 import { type HeadBinding } from '../report/manifest.js';
+import type { ReviewOutcomeRecord } from '../report/health.js';
 import { type FindingAdjudicationAudit } from '../review/adjudicate.js';
 import { type FindingReflectionAudit } from '../review/reflect.js';
 import { type RuleRecord, type RuleFailure } from '../review/rules.js';
@@ -84,6 +85,8 @@ export interface ReviewScope {
     excludedSample: string[];
 }
 export interface CodeReviewReport {
+    /** Structured producer outcome; optional for compatibility with older reports. */
+    outcome?: ReviewOutcomeRecord;
     ok: boolean;
     skipped: boolean;
     summary: string;

@@ -13,6 +13,7 @@ import { type GenerateLaneResult, runGenerateLane } from '../probe/generate.js'
 import { encodeProbePayload } from '../probe/persist.js'
 import { type ProbeRecord, runProbeLane } from '../probe/queue.js'
 import { classifyHeadBinding, readCheckoutSha, isHeadBindingConclusive } from '../report/manifest.js'
+import { causeFromErrorCode, REVIEW_CAUSE_COPY, type ReviewOutcomeRecord } from '../report/health.js'
 import { type FindingAdjudicationAudit, adjudicateFindings } from '../review/adjudicate.js'
 import { planChunks } from '../review/chunks.js'
 import { isReviewProfile, selectLangPacks } from '../review/packs.js'
@@ -33,6 +34,7 @@ import { Ledger } from '../vision/ledger.js'
 import { BatchItemResult, type ToolCallRecord } from '../vision/openrouter.js'
 import { type PrFile, type CodeReviewReport, loadFixture, loadLocalDiff, resolveIncrementalBaseline, fetchPrFiles, diffLineRanges, diffLineTexts, type DroppedFinding, type ReviewFinding, type ReviewBatch, buildCodeReviewMessages, CODE_REVIEW_SCHEMA, parseCodeReview, filterToDiffLines, filterRevertNits, buildSynthesisMessages, carryForwardSuggestions, type ReviewScope, computeReviewEvent, isEffectiveBlocker, renderReviewComments } from './review-shared.js'
 import { type Ctx, type CliDeps, CODE_REVIEW_USAGE, parseOpenRouterTrace, resolveCheckoutTrust, loadCliConfig, usageError, runNonceFrom, createClient, reportError } from './shared.js'
+import { CliError, toCliError } from '../ui/errors.js'
 import { mkdir } from 'node:fs/promises'
 import { resolve, join, basename } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -219,13 +221,11 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     | { error: string }
     | undefined = undefined
 
-  const skip = async (
+  const minimalReport = (
     reason: string,
+    outcome: ReviewOutcomeRecord,
     extra?: { reviewedHeadSha?: string; incremental?: CodeReviewReport['incremental'] },
-  ): Promise<number> => {
-    ctx.out(`code-review: skipping: ${reason}`)
-    stage(`skipped — ${reason}`)
-    const skipped: CodeReviewReport = {
+  ): CodeReviewReport => ({
       ok: true,
       skipped: true,
       summary: `Code review skipped: ${reason}`,
@@ -239,6 +239,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       calls: [],
       visionCostUsd: 0,
       tokens: 0,
+      outcome,
       model,
       budgetExceeded: false,
       headBinding: classifyHeadBinding(
@@ -258,8 +259,16 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       ...(extra?.reviewedHeadSha !== undefined ? { reviewedHeadSha: extra.reviewedHeadSha } : {}),
       ...(extra?.incremental !== undefined ? { incremental: extra.incremental } : {}),
       ...(runNonce !== undefined ? { runNonce } : {}),
-    }
-    await writeAtomicJson(codeReviewPath, skipped)
+  })
+
+  const skip = async (
+    reason: string,
+    outcome: ReviewOutcomeRecord,
+    extra?: { reviewedHeadSha?: string; incremental?: CodeReviewReport['incremental'] },
+  ): Promise<number> => {
+    ctx.out(`code-review: skipping: ${reason}`)
+    stage(`skipped — ${reason}`)
+    await writeAtomicJson(codeReviewPath, minimalReport(reason, outcome, extra))
     return 0
   }
 
@@ -267,15 +276,16 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     if (!repo || !pr) {
       return await skip(
         'missing repo/pr in trace; pass --base <ref> or set diffBase to review the local diff',
+        { outcome: 'did-not-run', cause: 'runtime error' },
       )
     }
-    if (!token) return await skip('missing GITHUB_TOKEN')
+    if (!token) return await skip('missing GITHUB_TOKEN', { outcome: 'did-not-run', cause: 'runtime error' })
   }
 
   const indexPath = resolve(fixtureDir ?? ctx.cwd, config.indexPath ?? 'argus.index.json')
   const fixture = fixtureDir !== undefined ? await loadFixture(fixtureDir, deps.exec) : undefined
   if (fixture !== undefined && 'skipped' in fixture) {
-    return await skip(`fixture: ${fixture.skipped}`)
+    return await skip(`fixture: ${fixture.skipped}`, { outcome: 'did-not-run', cause: 'runtime error' })
   }
   localReview =
     localBaseRef !== undefined
@@ -322,7 +332,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     const capsVerdict = evaluateCaps(budgetCaps, period)
     for (const alert of capsVerdict.alerts) ctx.err(`warning: ${alert}`)
     if (capsVerdict.stop !== undefined) {
-      return await skip(capsVerdict.stop)
+      return await skip(capsVerdict.stop, { outcome: 'did-not-run', cause: 'runtime error' })
     }
   }
   // PR metadata resolves before the file fetch — U4 needs headSha to verify
@@ -350,6 +360,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     if (baseline?.kind === 'equal' && headShaEarly !== undefined) {
       return await skip(
         `head ${headShaEarly.slice(0, 8)} is unchanged since the last Argus review`,
+        { outcome: 'skipped-by-design', reason: 'empty diff' },
         {
           reviewedHeadSha: headShaEarly,
           incremental: { since: baseline.since as string, commits: 0 },
@@ -382,13 +393,21 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
         : Promise.resolve(prFiles),
     readIndex(indexPath),
   ])
-  if (!allFiles || allFiles.length === 0) {
+  if (allFiles === undefined) {
+    return await skip(
+      'could not fetch PR diff',
+      { outcome: 'did-not-run', cause: 'runtime error' },
+      incremental !== undefined ? { incremental } : undefined,
+    )
+  }
+  if (allFiles.length === 0) {
     return await skip(
       incremental?.since !== undefined
         ? `no file changes since last reviewed head ${incremental.since.slice(0, 8)}`
         : localReview !== undefined
           ? `no diff vs base ${localBaseRef}`
-          : 'could not fetch PR diff',
+          : 'no reviewable diff',
+      { outcome: 'skipped-by-design', reason: 'empty diff' },
       // An empty incremental range never advances the baseline marker —
       // dropped patches on the compare side are indistinguishable from a
       // genuinely empty range, so the stored SHA stays and the next run
@@ -412,7 +431,10 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     stage(`excluded ${excluded.length} file(s) by review.exclude`)
   }
   if (files.length === 0) {
-    return await skip(`all ${allFiles.length} changed file(s) match review.exclude`)
+    return await skip(`all ${allFiles.length} changed file(s) match review.exclude`, {
+      outcome: 'did-not-run',
+      cause: 'no reviewable lanes',
+    })
   }
 
   const contexts = buildReviewContext(
@@ -450,6 +472,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
   // requires the books to survive the crash.
   const ledger = new Ledger(budget)
   let spendJournaled = false
+  let reportWritten = false
   try {
     const client = createClient(deps, config, ctx)
     // U9 — read-only, index-gated repo-context tools (opt-in). Realtime
@@ -1354,6 +1377,9 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       visionCostUsd: totalCost,
       tokens: totalTokens,
       model: lastModel,
+      outcome: ledger.budgetExceeded
+        ? { outcome: 'did-not-run', cause: 'runtime error' }
+        : { outcome: verdict === 'needs_changes' ? 'findings' : 'clean' },
       budgetExceeded: ledger.budgetExceeded,
       headBinding,
       // U4 — the baseline marker advances only on a completed, uncapped
@@ -1388,6 +1414,7 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
       ...(persistPayload !== undefined ? { persistPayload } : {}),
     }
     await writeAtomicJson(codeReviewPath, report)
+    reportWritten = true
     // Host-shared journal entry (issue #22) — every completed review counts
     // toward the org period caps, including budget-exceeded partial runs.
     appendSpend(journalDir, {
@@ -1408,9 +1435,27 @@ export async function cmdCodeReview(args: string[], ctx: Ctx, deps: CliDeps): Pr
     )
     return 0
   } catch (e) {
-    debug('code-review', `failed: ${(e as Error).message}`)
-    stage(`failed: ${(e as Error).message}`)
-    reportError(ctx, e, 'code-review', 'COMMAND_FAILED')
+    const err = toCliError(e, 'COMMAND_FAILED')
+    const rawCode = (e as { code?: unknown } | null)?.code
+    const cause = causeFromErrorCode(typeof rawCode === 'string' ? rawCode : err.code)
+    const copy = REVIEW_CAUSE_COPY[cause]
+    debug('code-review', `failed: did-not-run: ${copy.label} (code=${err.code})`)
+    stage(`failed: did-not-run: ${copy.label}`)
+    if (!reportWritten) {
+      try {
+        await writeAtomicJson(
+          codeReviewPath,
+          minimalReport(`review did not run: ${copy.label}`, { outcome: 'did-not-run', cause }),
+        )
+      } catch (writeError) {
+        const writeErr = toCliError(writeError, 'COMMAND_FAILED')
+        debug('code-review', `failure report write failed (code=${writeErr.code})`)
+        stage('failure report write failed')
+      }
+    }
+    const reported =
+      e instanceof CliError ? e : new CliError(err.code, copy.label, { fix: copy.hint })
+    reportError(ctx, reported, 'code-review', 'COMMAND_FAILED')
     return 1
   } finally {
     // Billed spend counts even when the review died before writing its

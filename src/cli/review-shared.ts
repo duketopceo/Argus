@@ -7,6 +7,7 @@ import { type GenerateLaneResult } from '../probe/generate.js'
 import { type ProbeRecord } from '../probe/queue.js'
 import { SENTINEL, LAST_REVIEWED_RE, sanitizeCommentText } from '../report/comment.js'
 import { type HeadBinding } from '../report/manifest.js'
+import type { ReviewOutcomeRecord } from '../report/health.js'
 import { SEVERITY_GLYPH, SEVERITY_LABEL, PROOF_LEVELS, proofMeter } from '../report/viewmodel.js'
 import { type FindingAdjudicationAudit } from '../review/adjudicate.js'
 import { type FindingReflectionAudit } from '../review/reflect.js'
@@ -143,6 +144,8 @@ export interface ReviewScope {
 
 
 export interface CodeReviewReport {
+  /** Structured producer outcome; optional for compatibility with older reports. */
+  outcome?: ReviewOutcomeRecord
   ok: boolean
   skipped: boolean
   summary: string

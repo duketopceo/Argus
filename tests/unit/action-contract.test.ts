@@ -276,7 +276,7 @@ describe('action input contract', () => {
     expect(action).toContain("default: ''")
     expect(action).toContain("default: 'false'")
     expect(action).toContain('install-consumer-dependencies:')
-    expect(action).toContain("if: inputs.install-consumer-dependencies == 'true'")
+    expect(action).toContain("if: inputs.enabled != 'false' && inputs.install-consumer-dependencies == 'true'")
     expect(action).toContain('node "$ARGUS_ACTION_PATH/cli.mjs" verify')
     expect(action).toContain('ARGUS_VERIFY_FLOW:')
     // U5/U6 — app + a0 lanes surface as opt-in action inputs bridged to
@@ -388,7 +388,7 @@ describe('action input contract', () => {
     const cli = JSON.parse(cliLine!.slice('cli-json='.length)) as string[]
     expect(cli[0]).toBe(process.execPath)
     // pinned-checkout path: the action runs the committed dist/ in place
-    expect(cli[1]).toMatch(/Argus\/dist\/cli\.js$/)
+    expect(cli[1]).toMatch(/argus\/dist\/cli\.js$/i)
     // …and the emitted CLI is actually launchable
     const help = await execFileAsync(cli[0]!, [cli[1]!, '--help'])
     expect(help.stdout).toContain('argus-reviewer')
@@ -485,7 +485,7 @@ describe('sticky review top block (U4)', () => {
       ok: true,
       skipped: false,
       summary: 'found real problems',
-      verdict: 'needs_changes',
+      verdict: 'pass',
       findings: [],
       model: 'test/model',
       tokens: 0,
@@ -756,7 +756,7 @@ describe('sticky review top block (U4)', () => {
 // U3 — the poster consumes the serialized `reviewComments[]`/`reviewEvent`
 // surface end-to-end through the `run(runtime)` seam with a mocked octokit.
 describe('action review poster (U3)', () => {
-  const HEAD = 'headsha0000000000000000000000000000000000'
+  const HEAD = 'a'.repeat(40)
   const POSTER_ENV_KEYS = [
     'OPENROUTER_API_KEY',
     'GITHUB_WORKSPACE',
@@ -765,6 +765,7 @@ describe('action review poster (U3)', () => {
     'VISION_E2E_WORKING_DIR',
     'ARGUS_REPORT_DIR',
     'ARGUS_RUN_DISABLED',
+    'ARGUS_ENABLED',
   ]
 
   let workspace: string
@@ -780,6 +781,7 @@ describe('action review poster (U3)', () => {
     process.env.ARGUS_RUN_DISABLED = '1'
     delete process.env.VISION_E2E_WORKING_DIR
     delete process.env.ARGUS_REPORT_DIR
+    delete process.env.ARGUS_ENABLED
   })
 
   afterEach(() => {
@@ -799,7 +801,7 @@ describe('action review poster (U3)', () => {
       ok: true,
       skipped: false,
       summary: 'summary',
-      verdict: 'needs_changes',
+      verdict: 'pass',
       findings: [],
       model: 'test/model',
       tokens: 0,
@@ -848,6 +850,7 @@ describe('action review poster (U3)', () => {
           listReviewComments: async () => ({ data: [] }),
           listFiles: async () => ({ data: [] }),
           listReviews: async () => ({ data: [] }),
+          get: record('getPull', async () => ({ data: { head: { sha: HEAD } } })),
           createReview: record('createReview'),
           dismissReview: record('dismissReview'),
           ...(overrides.pulls as Record<string, unknown> | undefined),
@@ -865,6 +868,7 @@ describe('action review poster (U3)', () => {
       repo: { owner: 'o', repo: 'r' },
       sha: HEAD,
       payload: { pull_request: { number: 7, head: { sha: HEAD } } },
+      ...(overrides.context as Record<string, unknown> | undefined),
     }
     const core = { warning: (m: string) => warnings.push(m), setOutput: () => {} }
     return { runtime: { github, context, core }, calls, warnings }
@@ -1087,12 +1091,15 @@ describe('action review poster (U3)', () => {
     const planted = codeReview()
     delete (planted as Record<string, unknown>).runNonce
     await writeReport(planted)
-    const { runtime, calls } = makeRuntime()
+    const { runtime, calls } = makeRuntime({ context: { eventName: 'pull_request' } })
 
     await run(runtime)
 
-    const status = calls.find((x) => x.method === 'createCommitStatus')
-    expect(status!.params.state).toBe('failure')
+    const statuses = calls.filter((x) => x.method === 'createCommitStatus')
+    expect(statuses).toHaveLength(1)
+    expect(statuses[0].params.state).toBe('failure')
+    expect(statuses[0].params.context).toBe('argus-reviewer/health')
+    expect(statuses[0].params.description).toContain('stale or missing report')
     expect(calls.filter((x) => x.method === 'createReview')).toHaveLength(0)
     const sticky = calls.find((x) => x.method === 'createComment')
     expect(sticky?.params.body).toContain('`code-review.json`')
@@ -1101,12 +1108,14 @@ describe('action review poster (U3)', () => {
 
   it('a code-review.json with a foreign run id is dropped the same way', async () => {
     await writeReport(codeReview({ runNonce: 'foreign-run' }))
-    const { runtime, calls } = makeRuntime()
+    const { runtime, calls } = makeRuntime({ context: { eventName: 'pull_request' } })
 
     await run(runtime)
 
-    const status = calls.find((x) => x.method === 'createCommitStatus')
-    expect(status!.params.state).toBe('failure')
+    const statuses = calls.filter((x) => x.method === 'createCommitStatus')
+    expect(statuses).toHaveLength(1)
+    expect(statuses[0].params.state).toBe('failure')
+    expect(statuses[0].params.context).toBe('argus-reviewer/health')
     expect(calls.filter((x) => x.method === 'createReview')).toHaveLength(0)
   })
 
@@ -1226,7 +1235,7 @@ describe('action review poster (U3)', () => {
 
     it('the review body leads with the verdict glyph and word, without emoji or the tool prefix', async () => {
       await writeReport(
-        codeReview({ reviewEvent: 'request_changes', provenBlockers: 2, highConfidenceBlockers: 1 }),
+        codeReview({ reviewEvent: 'request_changes', verdict: 'needs_changes', provenBlockers: 2, highConfidenceBlockers: 1 }),
       )
       const { runtime, calls } = makeRuntime()
       await run(runtime)
@@ -1259,12 +1268,16 @@ describe('action review poster (U3)', () => {
       expect(status.params.description).toBe('● clean · 0 findings · $0.000000')
     })
 
-    it('a missing key reads as a skip with the reason', async () => {
+    it('a missing key is a did-not-run health failure with cause and hint', async () => {
       delete process.env.OPENROUTER_API_KEY
-      const { runtime, calls } = makeRuntime()
+      const { runtime, calls } = makeRuntime({ context: { eventName: 'pull_request' } })
       await run(runtime)
-      expect(calls.find((x) => x.method === 'createCommitStatus')!.params.description).toBe(
-        '– skipped · no OPENROUTER_API_KEY',
+      const statuses = calls.filter((x) => x.method === 'createCommitStatus')
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0].params.context).toBe('argus-reviewer/health')
+      expect(statuses[0].params.state).toBe('failure')
+      expect(statuses[0].params.description).toBe(
+        '◌ did not run · missing key · set OPENROUTER_API_KEY',
       )
     })
 
@@ -1455,6 +1468,249 @@ describe('action review poster (U3)', () => {
       expect(warnings.join('\n')).not.toContain('\u2014')
     })
   })
+
+  describe('review health statuses (AE1-AE7)', () => {
+    const PR = { context: { eventName: 'pull_request' } }
+    const headFields = {
+      reviewedHeadSha: HEAD,
+      diffRange: { headSha: HEAD },
+    }
+    function statusCalls(calls: { method: string; params: Record<string, unknown> }[]) {
+      return calls.filter((x) => x.method === 'createCommitStatus')
+    }
+    function assertBounded(statuses: { params: Record<string, unknown> }[]) {
+      for (const status of statuses) {
+        expect((status.params.description as string).length).toBeLessThanOrEqual(140)
+      }
+    }
+
+    it('AE1 clean: health and findings both succeed on the agreed head', async () => {
+      await writeReport(codeReview({ outcome: { outcome: 'clean' }, ...headFields }))
+      const { runtime, calls } = makeRuntime(PR)
+      await run(runtime)
+      const statuses = statusCalls(calls)
+      expect(statuses).toHaveLength(2)
+      const health = statuses.find((s) => s.params.context === 'argus-reviewer/health')!
+      const findings = statuses.find((s) => s.params.context === 'argus-reviewer')!
+      expect(health.params.state).toBe('success')
+      expect(health.params.description).toBe('● passed · clean review')
+      expect(health.params.sha).toBe(HEAD)
+      expect(findings.params.state).toBe('success')
+      expect(findings.params.sha).toBe(HEAD)
+      assertBounded(statuses)
+    })
+
+    it('AE2 findings: health succeeds while the findings status fails', async () => {
+      await writeReport(
+        codeReview({
+          ok: false,
+          verdict: 'needs_changes',
+          outcome: { outcome: 'findings' },
+          ...headFields,
+        }),
+      )
+      const { runtime, calls } = makeRuntime(PR)
+      await run(runtime)
+      const statuses = statusCalls(calls)
+      expect(statuses).toHaveLength(2)
+      const health = statuses.find((s) => s.params.context === 'argus-reviewer/health')!
+      const findings = statuses.find((s) => s.params.context === 'argus-reviewer')!
+      expect(health.params.state).toBe('success')
+      expect(health.params.description).toBe('● passed · findings reported')
+      expect(findings.params.state).toBe('failure')
+      expect(health.params.sha).toBe(findings.params.sha)
+      assertBounded(statuses)
+    })
+
+    it('AE3 missing key: one health failure with cause and hint, no findings status', async () => {
+      delete process.env.OPENROUTER_API_KEY
+      const { runtime, calls } = makeRuntime(PR)
+      await run(runtime)
+      const statuses = statusCalls(calls)
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0].params.context).toBe('argus-reviewer/health')
+      expect(statuses[0].params.state).toBe('failure')
+      expect(statuses[0].params.description).toBe(
+        '◌ did not run · missing key · set OPENROUTER_API_KEY',
+      )
+      assertBounded(statuses)
+    })
+
+    it('AE4 moved live head: health fails on the new head for completed and skipped runs', async () => {
+      for (const report of [
+        codeReview({ outcome: { outcome: 'clean' }, ...headFields }),
+        codeReview({
+          ok: false,
+          skipped: true,
+          outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+        }),
+      ]) {
+        await writeReport(report)
+        const live = 'b'.repeat(40)
+        const { runtime, calls } = makeRuntime({
+          ...PR,
+          pulls: { get: async () => ({ data: { head: { sha: live } } }) },
+        })
+        await run(runtime)
+        const statuses = statusCalls(calls)
+        expect(statuses).toHaveLength(1)
+        expect(statuses[0].params.context).toBe('argus-reviewer/health')
+        expect(statuses[0].params.state).toBe('failure')
+        expect(statuses[0].params.sha).toBe(live)
+        expect(statuses[0].params.description).toBe(
+          '◌ did not run · head moved · re-run on the new head',
+        )
+        assertBounded(statuses)
+      }
+    })
+
+    it('AE5 disabled: health succeeds skipped-by-design and leaves findings unset', async () => {
+      process.env.ARGUS_ENABLED = '1'
+      await writeReport(codeReview({ outcome: { outcome: 'clean' }, ...headFields }))
+      const { runtime, calls } = makeRuntime(PR)
+      await run(runtime)
+      const statuses = statusCalls(calls)
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0].params.context).toBe('argus-reviewer/health')
+      expect(statuses[0].params.state).toBe('success')
+      expect(statuses[0].params.description).toBe('– skipped by design · disabled')
+      const sticky = calls.find((x) => x.method === 'createComment')!.params.body as string
+      expect(sticky).toContain('### Argus: – skipped by design')
+      assertBounded(statuses)
+    })
+
+    it.each([
+      ['policy exclusion', 'All changed files are excluded by review.exclude.'],
+      ['zero lanes', 'No selected lane had work to do.'],
+    ])('AE6 %s: health fails as did-not-run and leaves findings unset', async (_name, summary) => {
+      await writeReport(
+        codeReview({
+          ok: false,
+          skipped: true,
+          summary,
+          outcome: { outcome: 'did-not-run', cause: 'no reviewable lanes' },
+        }),
+      )
+      const { runtime, calls } = makeRuntime(PR)
+      await run(runtime)
+      const statuses = statusCalls(calls)
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0].params.context).toBe('argus-reviewer/health')
+      expect(statuses[0].params.state).toBe('failure')
+      expect(statuses[0].params.description).toBe(
+        '◌ did not run · no reviewable lanes · adjust review.exclude or lanes',
+      )
+      assertBounded(statuses)
+    })
+
+    it('AE7 empty diff: health succeeds skipped-by-design, not did-not-run', async () => {
+      await writeReport(
+        codeReview({
+          ok: false,
+          skipped: true,
+          outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+        }),
+      )
+      const { runtime, calls } = makeRuntime(PR)
+      await run(runtime)
+      const statuses = statusCalls(calls)
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0].params.context).toBe('argus-reviewer/health')
+      expect(statuses[0].params.state).toBe('success')
+      expect(statuses[0].params.description).toBe('– skipped by design · empty diff')
+      assertBounded(statuses)
+    })
+
+    it('stale report head is head moved, never health success', async () => {
+      await writeReport(
+        codeReview({
+          outcome: { outcome: 'clean' },
+          reviewedHeadSha: 'c'.repeat(40),
+          diffRange: { headSha: HEAD },
+        }),
+      )
+      const { runtime, calls } = makeRuntime(PR)
+      await run(runtime)
+      const statuses = statusCalls(calls)
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0].params.context).toBe('argus-reviewer/health')
+      expect(statuses[0].params.state).toBe('failure')
+      expect(statuses[0].params.description).toContain('head moved')
+    })
+
+    it('live-head read failure fails closed on the event head', async () => {
+      await writeReport(codeReview({ outcome: { outcome: 'clean' }, ...headFields }))
+      const { runtime, calls } = makeRuntime({
+        ...PR,
+        pulls: { get: async () => { throw new Error('boom') } },
+      })
+      await run(runtime)
+      const statuses = statusCalls(calls)
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0].params.context).toBe('argus-reviewer/health')
+      expect(statuses[0].params.state).toBe('failure')
+      expect(statuses[0].params.sha).toBe(HEAD)
+      expect(statuses[0].params.description).toBe(
+        '◌ did not run · runtime error · check the workflow logs',
+      )
+    })
+
+    it('push and issue_comment publish no health; completed findings still publish; skipped leaves findings unset', async () => {
+      for (const eventName of ['push', 'issue_comment']) {
+        await writeReport(
+          codeReview({
+            ok: false,
+            verdict: 'needs_changes',
+            outcome: { outcome: 'findings' },
+            ...headFields,
+          }),
+        )
+        const completed = makeRuntime({ context: { eventName, payload: {} } })
+        await run(completed.runtime)
+        const completedStatuses = statusCalls(completed.calls)
+        expect(completedStatuses.map((s) => s.params.context)).toEqual(['argus-reviewer'])
+        expect(completedStatuses[0].params.state).toBe('failure')
+
+        await writeReport(
+          codeReview({
+            ok: false,
+            skipped: true,
+            outcome: { outcome: 'skipped-by-design', reason: 'empty diff' },
+          }),
+        )
+        const skipped = makeRuntime({ context: { eventName, payload: {} } })
+        await run(skipped.runtime)
+        expect(statusCalls(skipped.calls)).toHaveLength(0)
+      }
+    })
+
+    it('pull_request_target publishes neither status', async () => {
+      await writeReport(codeReview({ outcome: { outcome: 'clean' }, ...headFields }))
+      const { runtime, calls } = makeRuntime({
+        context: { eventName: 'pull_request_target' },
+      })
+      await run(runtime)
+      expect(statusCalls(calls)).toHaveLength(0)
+    })
+
+    it('one status write failing does not block the other', async () => {
+      await writeReport(codeReview({ outcome: { outcome: 'clean' }, ...headFields }))
+      const { runtime, calls, warnings } = makeRuntime(PR)
+      const original = runtime.github.rest.repos.createCommitStatus
+      let writes = 0
+      runtime.github.rest.repos.createCommitStatus = async (params: Record<string, unknown>) => {
+        writes += 1
+        if (writes === 1) throw new Error('first write failed')
+        return original(params)
+      }
+      await run(runtime)
+      const statuses = statusCalls(calls)
+      expect(statuses).toHaveLength(1)
+      expect(statuses[0].params.context).toBe('argus-reviewer')
+      expect(statuses[0].params.state).toBe('success')
+      expect(warnings.some((w) => /review health commit status/i.test(w))).toBe(true)
+    })
+  })
 })
 
 // U5/AE-C — the PR comment, the TUI, and the dashboard all render the same
@@ -1541,7 +1797,7 @@ describe('manifest comment parity (U5)', () => {
       )
       await writeFile(
         join(workspace, 'argus-reviewer-report', 'code-review.json'),
-        JSON.stringify({ ok: true, skipped: false, findings: [], reviewComments: [], runNonce: '1' }),
+        JSON.stringify({ ok: true, skipped: false, verdict: 'pass', findings: [], reviewComments: [], runNonce: '1' }),
       )
       const calls: { method: string; params: Record<string, unknown> }[] = []
       const record =
@@ -1637,7 +1893,7 @@ describe('manifest comment parity (U5)', () => {
       )
       await writeFile(
         join(workspace, 'argus-reviewer-report', 'code-review.json'),
-        JSON.stringify({ ok: false, skipped: false, findings: [], reviewComments: [], runNonce: '1' }),
+        JSON.stringify({ ok: false, skipped: false, verdict: 'needs_changes', findings: [], reviewComments: [], runNonce: '1' }),
       )
       const calls: { method: string; params: Record<string, unknown> }[] = []
       const record =
@@ -1725,7 +1981,7 @@ describe('manifest comment parity (U5)', () => {
       )
       await writeFile(
         join(workspace, 'argus-reviewer-report', 'code-review.json'),
-        JSON.stringify({ ok: false, skipped: false, findings: [], reviewComments: [], runNonce: '1' }),
+        JSON.stringify({ ok: false, skipped: false, verdict: 'needs_changes', findings: [], reviewComments: [], runNonce: '1' }),
       )
       const calls: { method: string; params: Record<string, unknown> }[] = []
       const record =
@@ -1810,7 +2066,7 @@ describe('manifest comment parity (U5)', () => {
       )
       await writeFile(
         join(workspace, 'argus-reviewer-report', 'code-review.json'),
-        JSON.stringify({ ok: false, skipped: false, findings: [], reviewComments: [], runNonce: '1' }),
+        JSON.stringify({ ok: false, skipped: false, verdict: 'needs_changes', findings: [], reviewComments: [], runNonce: '1' }),
       )
       const calls: { method: string; params: Record<string, unknown> }[] = []
       const record =
@@ -1932,9 +2188,7 @@ describe('manifest comment parity (U5)', () => {
 
       await run(runtime)
 
-      const status = calls.find((c) => c.method === 'createCommitStatus')
-      expect(status!.params.state).toBe('success')
-      expect(status!.params.description).toBe('– skipped · no lanes ran')
+      expect(calls.filter((c) => c.method === 'createCommitStatus')).toHaveLength(0)
     } finally {
       for (const [k, v] of Object.entries(saved)) {
         if (v === undefined) Reflect.deleteProperty(process.env, k)

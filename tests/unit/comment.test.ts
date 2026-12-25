@@ -116,10 +116,10 @@ describe('renderCommentHead', () => {
 })
 
 describe('renderMissingKeyComment', () => {
-  it('is a neutral skip with a copyable fix line', () => {
+  it('shows did-not-run with cause and a copyable fix line', () => {
     const body = renderMissingKeyComment(meta)
-    expect(body).toContain('### Argus: – skipped\n')
-    expect(body).toContain('neutral, not a failure')
+    expect(body).toContain('### Argus: ◌ did not run\n')
+    expect(body).toContain('**missing key:**')
     expect(body).toContain('`gh secret set OPENROUTER_API_KEY`')
   })
 })

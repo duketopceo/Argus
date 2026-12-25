@@ -63,6 +63,8 @@ export interface CodeReviewInput {
         status?: string;
         detail?: string;
     };
+    /** Structured producer outcome; legacy reports omit it. */
+    outcome?: unknown;
     /** U4 — head SHA a completed review covered; the sticky baseline marker source. */
     reviewedHeadSha?: string;
     /** U4 — incremental-review audit: verified baseline + covered commits. */
@@ -89,7 +91,7 @@ type ReportInput = Pick<RunReport, 'ok' | 'durationMs'> & {
 };
 /** One sticky-comment input, mirroring the action's five body renderers. */
 export interface CommentInput {
-    body: 'missing-key' | 'no-report' | 'manifest' | 'full' | 'review-only';
+    body: 'missing-key' | 'no-report' | 'disabled' | 'manifest' | 'full' | 'review-only';
     ok?: boolean;
     manifest?: RunManifest;
     codeReview?: CodeReviewInput;
@@ -100,6 +102,7 @@ export type Proof = ProofLevel | 'none' | null;
 export interface LaneRow {
     lane: LaneId;
     status: LaneStatus;
+    statusLabel?: string;
     result: string;
     proof: Proof;
     spend: string;
@@ -124,6 +127,13 @@ export declare function bestFindingProof(cr: CodeReviewInput | undefined): Proof
 export declare function laneProof(lane: LaneId, status: LaneStatus, cr: CodeReviewInput | undefined): Proof;
 export declare function manifestRow(lane: LaneView, cr: CodeReviewInput | undefined): LaneRow;
 export declare function reproducedCount(cr: CodeReviewInput): number;
+export declare function skipPresentation(cr: CodeReviewInput): {
+    status: LaneStatus;
+    statusLabel: string;
+    result: string;
+    proof: Proof;
+    line: string;
+};
 /** Headline status and word, shared by the comment and the HTML report. */
 export declare function verdictOf(ok: boolean | undefined, aggregate: LaneStatus | undefined, cr: CodeReviewInput | undefined): {
     status: LaneStatus;
@@ -141,6 +151,7 @@ export declare function manifestDuration(m: RunManifest): number | undefined;
 /** First screen of any sticky body: sentinel through the findings summary. */
 export declare function renderCommentHead(input: CommentInput): string;
 export declare function renderMissingKeyComment(meta: CommentMeta): string;
+export declare function renderDisabledComment(meta: CommentMeta): string;
 /**
  * Whole manifest-only body (no code-review folds): lane names, status labels,
  * model/cost and head identity come from the shared view-model so the
