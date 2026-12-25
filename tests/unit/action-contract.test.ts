@@ -388,7 +388,7 @@ describe('action input contract', () => {
     const cli = JSON.parse(cliLine!.slice('cli-json='.length)) as string[]
     expect(cli[0]).toBe(process.execPath)
     // pinned-checkout path: the action runs the committed dist/ in place
-    expect(cli[1]).toMatch(/argus\/dist\/cli\.js$/i)
+    expect(cli[1]).toBe(join(process.cwd(), 'dist', 'cli.js'))
     // …and the emitted CLI is actually launchable
     const help = await execFileAsync(cli[0]!, [cli[1]!, '--help'])
     expect(help.stdout).toContain('argus-reviewer')

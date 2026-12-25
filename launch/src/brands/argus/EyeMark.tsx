@@ -8,13 +8,13 @@ import {
 } from 'remotion';
 import {color, motion, statusColor, StatusName} from './tokens';
 
-const LID_PATH =
-  'M20.1 3.4a.5.5 0 0 1 .5.5V12A8.6 8.6 0 1 1 12 3.4Z';
+const EYE_PATH =
+  'M3.168 13.104C5.652 8.412 8.964 6.618 12.276 6.618c3.45 0 6.21 1.656 8.556 4.416-2.07 4.83-5.244 6.348-8.832 6.348-3.726 0-6.486-1.38-8.832-4.278Z';
 
 /**
- * The Argus mark — outer lid, iris ring, offset pupil — drawn from the
- * canonical mark.svg path data (viewBox 0 0 24). `draw` sweeps the lid on,
- * `open` springs the iris, `gaze` slides the pupil to its offset.
+ * The Argus mark — alert eye outline, iris ring, offset pupil — drawn from
+ * the canonical mark.svg path data (viewBox 0 0 24). `draw` sweeps the eye
+ * on, `open` springs the iris, `gaze` slides the pupil to its offset.
  */
 export const EyeMark: React.FC<{
   size: number;
@@ -31,11 +31,11 @@ export const EyeMark: React.FC<{
   gaze = 1,
   blink = 0,
   tint = color.accent,
-  strokeWidth = 1.75,
+  strokeWidth = 2,
 }) => {
   const lidLen = 62; // generous path length for dash sweep
-  const pupilX = interpolate(gaze, [0, 1], [12.636, 13.414]);
-  const pupilY = interpolate(gaze, [0, 1], [11.364, 10.586]);
+  const pupilX = interpolate(gaze, [0, 1], [12.483, 13.104]);
+  const pupilY = interpolate(gaze, [0, 1], [12.069, 11.586]);
   const squash = interpolate(blink, [0, 1], [1, 0.15]);
 
   return (
@@ -47,7 +47,7 @@ export const EyeMark: React.FC<{
       style={{transform: `scaleY(${squash})`}}
     >
       <path
-        d={LID_PATH}
+        d={EYE_PATH}
         stroke={tint}
         strokeWidth={strokeWidth}
         strokeLinejoin="round"
@@ -55,17 +55,17 @@ export const EyeMark: React.FC<{
         strokeDashoffset={lidLen * (1 - lidDraw)}
       />
       <circle
-        cx={12.636}
-        cy={11.364}
-        r={4.25 * irisOpen}
+        cx={12.483}
+        cy={12.069}
+        r={3.864 * irisOpen}
         stroke={tint}
-        strokeWidth={strokeWidth}
+        strokeWidth={Math.max(0, strokeWidth - 0.15)}
         opacity={irisOpen}
       />
       <circle
         cx={pupilX}
         cy={pupilY}
-        r={2 * Math.min(1, irisOpen * 1.4)}
+        r={1.8 * Math.min(1, irisOpen * 1.4)}
         fill={tint}
         opacity={gaze}
       />
@@ -191,7 +191,7 @@ export const EyeToStatus: React.FC<{
             transform: `scaleY(${interpolate(blink, [0, 1], [1, 0.15])})`,
           }}
         >
-          <circle cx={13.414 + gazeX} cy={10.586} r={2} fill={color.ink2} />
+          <circle cx={13.104 + gazeX} cy={11.586} r={1.8} fill={color.ink2} />
         </svg>
       </span>
       <span

@@ -53,7 +53,8 @@
     "tokens": "node scripts/build-tokens.mjs",
     "brand": "node scripts/build-brand.mjs",
     "render:brand": "node scripts/render-brand.mjs",
-    "check:contrast": "node scripts/check-contrast.mjs"
+    "check:contrast": "node scripts/check-contrast.mjs",
+    "motion:eye": "node scripts/build-eye-motion.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
