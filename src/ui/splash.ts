@@ -1,6 +1,6 @@
 /**
- * The `init` splash: a full-screen eye that plays while the environment is
- * checked (DESIGN.md 6.5, the one TUI motion exception). The WebAssembly
+ * The `init` splash: a full-screen eye that plays briefly once setup is
+ * done (DESIGN.md 6.5, the one TUI motion exception). The WebAssembly
  * module only turns numbers into a frame of text. This file owns the
  * terminal: when to play, what ends it, and putting everything back.
  */
@@ -47,8 +47,7 @@ const MIN_COLS = 60
 const MIN_ROWS = 20
 const FRAME_MS = 1000 / 30
 /** Timeline, in seconds. */
-const SHORTEST = 4.5
-const AFTER_CHECKS = 3
+const LENGTH = 3
 const AFTER_MOUSE = 2
 const LONGEST_MOUSE = 20
 /** How long an unfinished escape sequence waits before it counts as the Esc key. */
@@ -208,8 +207,8 @@ export interface SplashOptions {
   terminal: SplashTerminal
   /** From `splashColours`. */
   colours: number
-  /** Resolves with the share of checks that passed, 0 to 1. */
-  checks: Promise<number>
+  /** The share of checks that passed, 0 to 1. */
+  share: number
   load?: () => Promise<SplashEye>
   /** Milliseconds from any fixed point. */
   now?: () => number
@@ -223,16 +222,8 @@ export async function playSplash(opts: SplashOptions): Promise<'done' | 'interru
   const { stdin, stdout } = opts.terminal
   const now = opts.now ?? (() => performance.now())
 
-  let share: number | undefined
-  let settledAt = Infinity
   let start = now()
   const seconds = (): number => (now() - start) / 1000
-  const settle = (passed: number): void => {
-    share = passed
-    settledAt = seconds()
-  }
-  // A failed check is the caller's to report; here it only ends the wait.
-  opts.checks.then(settle, () => settle(0))
 
   let eye: SplashEye
   try {
@@ -312,19 +303,18 @@ export async function playSplash(opts: SplashOptions): Promise<'done' | 'interru
 
     try {
       start = now()
-      if (share !== undefined) settledAt = 0
       while (ending === undefined) {
         const tick = now()
         const t = seconds()
         if (pending !== '' && tick - pendingSince > ESC_MS) break
         const mouseEnd = Math.min(mouse.at + AFTER_MOUSE, LONGEST_MOUSE)
-        if (t >= Math.max(SHORTEST, settledAt + AFTER_CHECKS, mouseEnd)) break
+        if (t >= Math.max(LENGTH, mouseEnd)) break
 
         // A slow link drops frames instead of falling behind.
         if (!stdout.writableNeedDrain) {
           stdout.write(
             eye.frame(stdout.columns, stdout.rows, {
-              t, colours: opts.colours, share: share ?? 0, mouse: spot(mouse, t), click: spot(click, t),
+              t, colours: opts.colours, share: opts.share, mouse: spot(mouse, t), click: spot(click, t),
             }),
           )
         }

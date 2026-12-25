@@ -524,7 +524,7 @@ glance. Anything else is cut.
   glyph (half-lid for "running"), and removes the mark animation.
 - TUI: no animation except the spinner (A14c), and only while a child process
   runs. `ARGUS_NO_SPINNER=1` / non-TTY output prints line-based progress.
-- **One exception: the `init` splash.** Plain `argus-reviewer init` opens with
+- **One exception: the `init` splash.** Plain `argus-reviewer init` ends with
   a full-screen eye (`src/ui/splash.ts`, drawn by `assets/splash/`). It may use
   lashes, an almond outline, peacock colors and a light beam, and may draw at
   30 frames per second. It is a picture of Argus the watcher, **not a mark**:
@@ -534,9 +534,10 @@ glance. Anything else is cut.
     256 colors.
     CI, pipes, `--json`, `NO_COLOR`, `--no-color`, `--no-splash`,
     `ARGUS_NO_SPLASH=1` and `ARGUS_NO_SPINNER=1` go straight to the checklist.
+  - It plays only after a new config is written and the checklist is printed,
+    and leaves that checklist on screen. It never delays setup.
   - Any key ends it, and every exit restores the terminal. Left alone it ends
-    in about five seconds, or three seconds after the slowest check. Playing
-    with the mouse extends it to at most 20 seconds.
+    in three seconds. Playing with the mouse extends it to at most 20 seconds.
   - Its small eyes wake only for environment checks that passed.
 
 ### 6.6 Iconography rules

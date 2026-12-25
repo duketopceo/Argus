@@ -1,6 +1,6 @@
 /**
- * The `init` splash: a full-screen eye that plays while the environment is
- * checked (DESIGN.md 6.5, the one TUI motion exception). The WebAssembly
+ * The `init` splash: a full-screen eye that plays briefly once setup is
+ * done (DESIGN.md 6.5, the one TUI motion exception). The WebAssembly
  * module only turns numbers into a frame of text. This file owns the
  * terminal: when to play, what ends it, and putting everything back.
  */
@@ -67,8 +67,8 @@ export interface SplashOptions {
     terminal: SplashTerminal;
     /** From `splashColours`. */
     colours: number;
-    /** Resolves with the share of checks that passed, 0 to 1. */
-    checks: Promise<number>;
+    /** The share of checks that passed, 0 to 1. */
+    share: number;
     load?: () => Promise<SplashEye>;
     /** Milliseconds from any fixed point. */
     now?: () => number;
