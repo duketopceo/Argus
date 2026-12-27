@@ -14,6 +14,10 @@ import { fixtureManifest } from '../fixtures/manifest.js'
 
 const meta = { version: '0.4.0', runUrl: 'https://github.com/run/1' }
 
+function statusOf(body: string): string {
+  return /^> ### .*?Argus: (.+)$/m.exec(body)?.[1] ?? ''
+}
+
 // U4/R6: the TS reference renders the sticky grammar straight from the shared
 // manifest view-model. Whole bodies are pinned against the action renderer
 // by tests/unit/comment-golden.test.ts; these cover the reference on its own.
@@ -21,16 +25,17 @@ describe('renderManifestComment', () => {
   it('renders header, verdict line, every lane in canonical order, folds and footer', () => {
     const body = renderManifestComment(fixtureManifest(), meta)
 
-    expect(body.startsWith(`${SENTINEL}\n### Argus: ⊘ failed\n`)).toBe(true)
+    expect(body.startsWith(`${SENTINEL}\n> [!CAUTION]\n> ### `)).toBe(true)
+    expect(statusOf(body)).toBe('⊘ failed')
     expect(body.split(SENTINEL)).toHaveLength(2)
-    expect(body).toContain('**flow failed, a0 inconclusive** · head `abc1234` · $0.006200 · 120.0s')
-    expect(body).toContain('| ● passed | review | 2 findings | ▰▱▱▱ suspected | $0.004200 |')
+    expect(body).toContain('> **flow failed, a0 inconclusive** · head `abc1234` · $0.006200 · 120.0s')
+    expect(body).toContain('- **review** · ● passed · 2 findings · ▰▱▱▱ suspected · $0.004200')
     expect(body).toContain(
-      '| ⊘ failed | flow | landing.test.ts: assertion failed | ▰▰▰▱ exercised | $0.001500 |',
+      '- **flow** · ⊘ failed · landing.test.ts: assertion failed · ▰▰▰▱ exercised · $0.001500',
     )
-    expect(body).toContain('| ● passed | app | expected state verified | ▰▰▰▱ exercised | $0.000500 |')
+    expect(body).toContain('- **app** · ● passed · expected state verified · ▰▰▰▱ exercised · $0.000500')
     expect(body).toContain(
-      '| ◐ inconclusive | a0 | delegation returned — self-reported | ▰▱▱▱ suspected | unmetered |',
+      '- **a0** · ◐ inconclusive · delegation returned — self-reported · ▰▱▱▱ suspected · unmetered',
     )
     expect(body).toContain('No code review report is attached to this run.')
     expect(body).toContain('<summary>Spend ledger</summary>')
@@ -73,9 +78,9 @@ describe('renderManifestComment', () => {
     manifest.lanes.app.selected = false
     manifest.lanes.app.status = 'skipped'
     const body = renderManifestComment(manifest, meta)
-    expect(body).toContain('| – skipped | app | not selected |  |  |')
-    expect(body.indexOf('| app |')).toBeGreaterThan(body.indexOf('| review |'))
-    expect(body.indexOf('| app |')).toBeLessThan(body.indexOf('| a0 |'))
+    expect(body).toContain('- **app** · – skipped · not selected')
+    expect(body.indexOf('**app**')).toBeGreaterThan(body.indexOf('**review**'))
+    expect(body.indexOf('**app**')).toBeLessThan(body.indexOf('**a0**'))
   })
 
   it('masks secret-shaped tokens in lane detail before they reach a PR', () => {
@@ -145,7 +150,7 @@ describe('renderCommentHead', () => {
       ok: false,
       codeReview: { ok: true, skipped: false, verdict: 'approve', findings: [] },
     })
-    expect(head).toContain('### Argus: ⊘ failed\n')
+    expect(statusOf(head)).toBe('⊘ failed')
   })
 
   it('renders the walkthrough as a head line above the findings summary', () => {
@@ -186,7 +191,7 @@ describe('renderCommentHead', () => {
 describe('renderMissingKeyComment', () => {
   it('shows did-not-run with cause and a copyable fix line', () => {
     const body = renderMissingKeyComment(meta)
-    expect(body).toContain('### Argus: ◌ did not run\n')
+    expect(statusOf(body)).toBe('◌ did not run')
     expect(body).toContain('**missing key:**')
     expect(body).toContain('`gh secret set OPENROUTER_API_KEY`')
   })

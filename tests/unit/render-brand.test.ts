@@ -30,7 +30,7 @@ describe('render-brand source (U16, R26)', () => {
   it('reads the fixture and its committed comment golden', () => {
     const { fixture, markdown } = loadSource()
     expect(fixture.body).toBe('review-only')
-    expect(markdown.startsWith('<!-- argus-reviewer -->\n### Argus: ')).toBe(true)
+    expect(markdown.startsWith('<!-- argus-reviewer -->\n> [!CAUTION]\n> ### ')).toBe(true)
   })
 
   it('fails clearly, naming the regenerate command, when the golden is missing', () => {
@@ -64,13 +64,16 @@ describe('render-brand source (U16, R26)', () => {
 })
 
 describe('comment markdown to HTML', () => {
-  it('renders the golden: heading, verdict line, lane table, folds and footer', () => {
+  it('renders the golden: alert card, lane list, folds and footer', () => {
     const html = frameHtml(loadSource().markdown)
     expect(html).not.toContain('{{body}}')
-    expect(html).toContain('<h3>Argus: ⊘ needs changes</h3>')
+    expect(html).toContain('<div class="markdown-alert markdown-alert-caution cf-alert">')
+    expect(html).toContain('<p class="markdown-alert-title">')
+    expect(html).toContain('<h3><picture class="cf-eye">')
+    expect(html).toContain('Argus: ⊘ needs changes</h3>')
     expect(html).toContain('<p><strong>3 findings, none reproduced</strong> · $0.000739</p>')
-    expect(html).toContain('<th align="right">Spend</th>')
-    expect(html).toContain('<td>▰▱▱▱ suspected</td><td align="right">$0.000739</td>')
+    expect(html).toContain('<li><strong>review</strong> · ⊘ failed · 3 findings, 0 reproduced · ▰▱▱▱ suspected · $0.000739</li>')
+    expect(html).not.toContain('<th>Status</th>')
     expect(html).toContain('<summary>Findings (3)</summary>')
     expect(html).toContain('<sub>Argus 0.4.0 · <a href="https://github.com/acme/shop/actions/runs/123456">')
     expect(html).not.toMatch(/<details open/)
@@ -82,6 +85,7 @@ describe('comment markdown to HTML', () => {
     )
     expect(commentToHtml('a <script>x</script> line<br>two')).toBe('<p>a &lt;script&gt;x&lt;/script&gt; line<br>two</p>')
     expect(commentToHtml('see ``a`b`` here')).toBe('<p>see <code>a`b</code> here</p>')
+    expect(commentToHtml('a <picture><img src=x onerror=alert(1)></picture>')).toContain('&lt;picture&gt;')
   })
 
   it('throws on markdown the comment never emits, instead of guessing', () => {

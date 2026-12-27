@@ -114,8 +114,16 @@ function firstScreen(body: string): string[] {
   return lines.slice(0, end === -1 ? lines.length : end)
 }
 
-function laneTable(body: string): string[] {
-  return body.split('\n').filter((l) => /^\| [^|]+ \| (review|flow|app|a0) \|/.test(l))
+function laneLines(body: string): string[] {
+  return body.split('\n').filter((l) => /^- \*\*(review|flow|app|a0)\*\* · /.test(l))
+}
+
+function laneName(line: string): string {
+  return /^- \*\*([^*]+)\*\*/.exec(line)?.[1] ?? ''
+}
+
+function statusOf(body: string): string {
+  return /^> ### .*?Argus: (.+)$/m.exec(body)?.[1] ?? ''
 }
 
 const EMOJI = /\p{Extended_Pictographic}|\u{FE0F}|[\u{1F1E6}-\u{1F1FF}]/u
@@ -144,15 +152,15 @@ describe('comment goldens (U4)', () => {
     const lines = body.split('\n')
     expect(lines[0]).toBe(SENTINEL)
     expect(body.split(SENTINEL)).toHaveLength(2)
-    // Non-blank lines after the sentinel, in order: header, verdict line,
-    // lane table (head, rule, rows), findings summary, then folds or footer.
+    // Non-blank lines after the sentinel, in order: alert verdict card,
+    // lane list, findings summary, then folds or footer.
     const content = lines.slice(1).filter((l) => l !== '')
-    expect(content[0]).toMatch(/^### Argus: \S+ [a-z][a-z ]*$/)
-    expect(content[1]).toMatch(/^\*\*/)
-    expect(content[2]).toBe('| Status | Lane | Result | Proof | Spend |')
-    expect(content[3]).toBe('|---|---|---|---|--:|')
+    expect(content[0]).toMatch(/^> \[!(TIP|CAUTION|WARNING|NOTE)\]$/)
+    expect(content[1]).toMatch(/^> ### <picture>.*<\/picture> Argus: \S+ [a-z][a-z ]*$/)
+    expect(content[2]).toMatch(/^> \*\*/)
+    expect(content[3]).toBe('**Lanes**')
     let i = 4
-    while (content[i]?.startsWith('| ')) i++
+    while (content[i]?.startsWith('- **')) i++
     expect(i).toBeGreaterThan(4)
     const summary = content[i]!
     expect(summary).not.toMatch(/^(<details>|<sub>|> )/)
@@ -181,12 +189,13 @@ describe('comment goldens (U4)', () => {
 
   it('mixed four-lane: needs changes, canonical lane order, app skipped, 6-decimal total', () => {
     const body = renderCjs(load('mixed-four-lane'))
-    expect(body).toContain('### Argus: ⊘ needs changes\n')
-    expect(laneTable(body).map((r) => r.split(' | ')[1])).toEqual(['review', 'flow', 'app', 'a0'])
-    expect(laneTable(body)[2]).toBe('| – skipped | app | not selected |  |  |')
+    expect(body).toContain('> [!CAUTION]\n')
+    expect(statusOf(body)).toBe('⊘ needs changes')
+    expect(laneLines(body).map(laneName)).toEqual(['review', 'flow', 'app', 'a0'])
+    expect(laneLines(body)[2]).toBe('- **app** · – skipped · not selected')
     const verdict = body.split('\n')[3]!
     expect(verdict).toBe(
-      '**2 findings reproduced** in `src/discount.ts` · head `a1b2c3d` · $0.004210 · 38.1s',
+      '> **2 findings reproduced** in `src/discount.ts` · head `a1b2c3d` · $0.004210 · 38.1s',
     )
     expect(body).toContain('◆ 2 bugs · ◈ 1 risk · ○ 0 nits · 1 high-confidence · 1 suggestion ready to commit')
     for (const summary of ['Findings (3)', 'Heals (1): review before merging', 'Spend ledger', 'Diagnostics']) {
@@ -195,14 +204,15 @@ describe('comment goldens (U4)', () => {
   })
 
   it('an inconclusive a0 lane renders inconclusive with one proof notch, never passed', () => {
-    const row = laneTable(renderCjs(load('mixed-four-lane'))).find((r) => r.includes('| a0 |'))
-    expect(row).toBe('| ◐ inconclusive | a0 | agent report is self-reported | ▰▱▱▱ suspected | unmetered |')
+    const row = laneLines(renderCjs(load('mixed-four-lane'))).find((r) => r.includes('**a0**'))
+    expect(row).toBe('- **a0** · ◐ inconclusive · agent report is self-reported · ▰▱▱▱ suspected · unmetered')
     expect(row).not.toContain('passed')
   })
 
   it('missing key: did-not-run with cause and a copyable fix line', () => {
     const body = renderCjs(load('missing-key'))
-    expect(body).toContain('### Argus: ◌ did not run\n')
+    expect(body).toContain('> [!WARNING]\n')
+    expect(statusOf(body)).toBe('◌ did not run')
     expect(body).toContain('**missing key:**')
     expect(body).toContain('`gh secret set OPENROUTER_API_KEY`')
     expect(body).not.toContain('<details>')
@@ -210,7 +220,8 @@ describe('comment goldens (U4)', () => {
 
   it('disabled: skipped-by-design, never did-not-run or success', () => {
     const body = renderCjs(load('disabled'))
-    expect(body).toContain('### Argus: – skipped by design\n')
+    expect(body).toContain('> [!NOTE]\n')
+    expect(statusOf(body)).toBe('– skipped by design')
     expect(body).toContain('`enabled: false`')
     expect(body).not.toContain('did not run')
     expect(body).not.toContain('<details>')
@@ -228,33 +239,36 @@ describe('comment goldens (U4)', () => {
     for (const leak of ['sk-or-v1-leak-here', 'ghp_abcdefghijklmnop', 'sk-or-v1-headleak']) {
       expect(body).not.toContain(leak)
     }
-    const app = laneTable(body).find((r) => r.includes('| app |'))!
+    const app = laneLines(body).find((r) => r.includes('**app**'))!
     expect(app).toContain('line one line two \\| pipe-break')
-    expect(app.match(/(?<!\\)\|/g)).toHaveLength(6)
+    expect(app.match(/(?<!\\)\|/g)).toBeNull()
   })
 
   it('no-report body uses the same layout and fences the report path', () => {
     const body = sticky.renderNoReportBody('/w/out`dir', 'https://github.com/run/1', { version: '0.4.0' }) as string
     const content = body.split('\n').filter((l) => l !== '')
-    expect(content.slice(0, 4)).toEqual([
+    expect(content.slice(0, 3)).toEqual([
       SENTINEL,
-      '### Argus: ◌ did not run',
-      '**stale or missing report:** the run step produced no `run.json` under ``/w/out`dir``. Fix: re-run the workflow.',
-      '| Status | Lane | Result | Proof | Spend |',
+      '> [!WARNING]',
+      expect.stringMatching(/^> ### <picture>.*<\/picture> Argus: ◌ did not run$/),
     ])
+    expect(content[3]).toBe(
+      '> **stale or missing report:** the run step produced no `run.json` under ``/w/out`dir``. Fix: re-run the workflow.',
+    )
+    expect(content[4]).toBe('**Lanes**')
     expect(content.at(-1)).toBe(
       '<sub>Argus 0.4.0 · [workflow run and evidence](https://github.com/run/1) · self-hosted, BYOK</sub>',
     )
     const ts = renderCommentHead({ body: 'no-report', reportDir: '/w/out`dir' })
-    expect(laneTable(ts)).toEqual(laneTable(body))
+    expect(laneLines(ts)).toEqual(laneLines(body))
   })
 
   describe('TS reference renderer parity (KTD2)', () => {
-    it.each(RENDERED)('%s: identical first screen and lane table', (name) => {
+    it.each(RENDERED)('%s: identical first screen and lane list', (name) => {
       const f = load(name)
       const cjs = renderCjs(f)
       const ts = renderCommentHead(f)
-      expect(laneTable(ts)).toEqual(laneTable(cjs))
+      expect(laneLines(ts)).toEqual(laneLines(cjs))
       expect(ts).toBe(firstScreen(cjs).join('\n'))
     })
 
@@ -319,11 +333,11 @@ describe('comment error and degraded states (U5)', () => {
 
   it('stale: shows both short SHAs and the re-run fix, never the stale lanes', () => {
     const body = renderCjs(load('stale'))
-    expect(body).toContain('### Argus: ⊘ failed\n')
+    expect(statusOf(body)).toBe('⊘ failed')
     expect(body).toContain('**Manifest stale:** manifest `a1b2c3d` ≠ head `fffffff`')
     expect(body).toMatch(/^Fix: re-run the workflow/m)
     // The ignored manifest's lanes and spend never render.
-    expect(body).not.toContain('| a0 |')
+    expect(body).not.toContain('**a0**')
     expect(body).not.toContain('$0.002900')
   })
 
@@ -395,7 +409,8 @@ describe('comment error and degraded states (U5)', () => {
       },
       { version: f.version, runUrl: f.runUrl },
     ) as string
-    const notices = body.split('\n').filter((l) => l.startsWith('> '))
+    const lines = body.split('\n')
+    const notices = lines.slice(lines.indexOf('**Lanes**')).filter((l) => l.startsWith('> '))
     expect(notices).toHaveLength(2)
     expect(notices[0]).toMatch(/^> \*\*Manifest unreadable:\*\*.*Fix: /)
     expect(notices[1]).toContain('`run.json`')

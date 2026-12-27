@@ -1,11 +1,10 @@
 <!-- argus-reviewer -->
-### Argus: ⊘ failed
+> [!CAUTION]
+> ### <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture> Argus: ⊘ failed
+> **Manifest stale:** manifest `a1b2c3d` ≠ head `fffffff`, so it was ignored. The commit status fails closed.
 
-**Manifest stale:** manifest `a1b2c3d` ≠ head `fffffff`, so it was ignored. The commit status fails closed.
-
-| Status | Lane | Result | Proof | Spend |
-|---|---|---|---|--:|
-| ⊘ failed | review | no code-review.json | ▱▱▱▱ none |  |
+**Lanes**
+- **review** · ⊘ failed · no code-review.json · ▱▱▱▱ none
 
 Fix: re-run the workflow on the current head.
 

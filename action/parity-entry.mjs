@@ -36,10 +36,12 @@ export {
 } from '../src/report/health.js'
 
 export {
+  alertTypeForStatus,
   bestFindingProof,
   cell,
   code,
   conclusionFromReport,
+  laneList,
   findingsOf,
   laneProof,
   manifestDuration,
@@ -48,6 +50,7 @@ export {
   reproducedCount,
   sanitizeCommentText,
   SENTINEL,
+  verdictAlert,
   verdictLead,
 } from '../src/report/comment.js'
 

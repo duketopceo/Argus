@@ -1,11 +1,10 @@
 <!-- argus-reviewer -->
-### Argus: ⊘ failed
+> [!CAUTION]
+> ### <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture> Argus: ⊘ failed
+> **No manifest:** the verify step wrote no `run-manifest.json`. The commit status fails closed.
 
-**No manifest:** the verify step wrote no `run-manifest.json`. The commit status fails closed.
-
-| Status | Lane | Result | Proof | Spend |
-|---|---|---|---|--:|
-| ⊘ failed | review | no code-review.json | ▱▱▱▱ none |  |
+**Lanes**
+- **review** · ⊘ failed · no code-review.json · ▱▱▱▱ none
 
 Fix: open the "Run selected Argus lanes" step log to see where it stopped, then re-run the workflow.
 

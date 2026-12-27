@@ -1,12 +1,11 @@
 <!-- argus-reviewer -->
-### Argus: ⊘ needs changes
+> [!CAUTION]
+> ### <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture> Argus: ⊘ needs changes
+> **flow failed** · head `a1b2c3d` · $0.004000 · 21.4s
 
-**flow failed** · head `a1b2c3d` · $0.004000 · 21.4s
-
-| Status | Lane | Result | Proof | Spend |
-|---|---|---|---|--:|
-| ⊘ failed | review | 60 findings, 0 reproduced | ▰▰▱▱ corroborated | $0.003100 |
-| ⊘ failed | flow | 1 of 2 tests passed | ▰▰▰▱ exercised | $0.000900 |
+**Lanes**
+- **review** · ⊘ failed · 60 findings, 0 reproduced · ▰▰▱▱ corroborated · $0.003100
+- **flow** · ⊘ failed · 1 of 2 tests passed · ▰▰▰▱ exercised · $0.000900
 
 ◆ 20 bugs · ◈ 40 risks · ○ 0 nits · 20 high-confidence · 1 suggestion ready to commit
 

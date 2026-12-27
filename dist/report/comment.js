@@ -175,10 +175,46 @@ function flowRow(report) {
         spend: formatUsd(report.totals.visionCostUsd),
     };
 }
-function laneTable(rows) {
-    const lines = ['| Status | Lane | Result | Proof | Spend |', '|---|---|---|---|--:|'];
+const ARGUS_EYE_MARK = '<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture>';
+const ALERT_BY_GLYPH = {
+    [STATUS_GLYPH.passed]: 'TIP',
+    [STATUS_GLYPH.failed]: 'CAUTION',
+    [STATUS_GLYPH.inconclusive]: 'WARNING',
+    [STATUS_GLYPH.blocked]: 'WARNING',
+    [STATUS_GLYPH.unavailable]: 'WARNING',
+    [STATUS_GLYPH.skipped]: 'NOTE',
+};
+/** GitHub alert type for a rendered status label. Colors come from GitHub. */
+export function alertTypeForStatus(status) {
+    return ALERT_BY_GLYPH[status.trimStart().charAt(0)] ?? 'NOTE';
+}
+/** The colored verdict card at the top of the comment. */
+export function verdictAlert(status, verdict) {
+    const lines = [
+        `> [!${alertTypeForStatus(status)}]`,
+        `> ### ${ARGUS_EYE_MARK} Argus: ${status}`,
+    ];
+    const lead = String(verdict).replace(/[\r\n]+/g, ' ').trim();
+    if (lead !== '')
+        lines.push(`> ${lead}`);
+    return lines;
+}
+/** One compact line per lane, in canonical order, readable on phones. */
+export function laneList(rows) {
+    if (!Array.isArray(rows) || rows.length === 0)
+        return [];
+    const lines = ['**Lanes**'];
     for (const r of rows) {
-        lines.push(`| ${r.statusLabel ?? statusText(r.status)} | ${cell(r.lane)} | ${cell(r.result)} | ${proofText(r.proof)} | ${r.spend} |`);
+        const bits = [`**${cell(r.lane)}**`, r.statusLabel ?? statusText(r.status)];
+        const result = cell(r.result);
+        if (result !== '')
+            bits.push(result);
+        const proof = proofText(r.proof);
+        if (proof !== '')
+            bits.push(proof);
+        if (r.spend !== '')
+            bits.push(r.spend);
+        lines.push(`- ${bits.join(' · ')}`);
     }
     return lines;
 }
@@ -308,7 +344,9 @@ function walkthroughLine(cr) {
         : undefined;
 }
 function head(status, verdict, rows, summary, walkthrough) {
-    const lines = [SENTINEL, `### Argus: ${status}`, '', verdict, '', ...laneTable(rows), ''];
+    const lines = [SENTINEL, ...verdictAlert(status, verdict), ''];
+    if (rows.length > 0)
+        lines.push(...laneList(rows), '');
     if (walkthrough !== undefined)
         lines.push(walkthrough, '');
     lines.push(summary, '');

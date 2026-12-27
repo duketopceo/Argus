@@ -1,14 +1,13 @@
 <!-- argus-reviewer -->
-### Argus: ● clean
+> [!TIP]
+> ### <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture> Argus: ● clean
+> **No findings** · head `a1b2c3d` · $0.002900 · 38.1s
 
-**No findings** · head `a1b2c3d` · $0.002900 · 38.1s
-
-| Status | Lane | Result | Proof | Spend |
-|---|---|---|---|--:|
-| ● passed | review | no findings | ▰▱▱▱ suspected | $0.002100 |
-| ● passed | flow | 4 of 4 journeys passed | ▰▰▰▱ exercised | $0.000800 |
-| – skipped | app | not selected |  |  |
-| – skipped | a0 | not selected |  |  |
+**Lanes**
+- **review** · ● passed · no findings · ▰▱▱▱ suspected · $0.002100
+- **flow** · ● passed · 4 of 4 journeys passed · ▰▰▰▱ exercised · $0.000800
+- **app** · – skipped · not selected
+- **a0** · – skipped · not selected
 
 ◆ 0 bugs · ◈ 0 risks · ○ 0 nits
 

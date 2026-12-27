@@ -1,12 +1,11 @@
 <!-- argus-reviewer -->
-### Argus: ⊘ failed
+> [!CAUTION]
+> ### <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture> Argus: ⊘ failed
+> **flow failed** · head `a1b2c3d` · $0.002100 · 21.4s
 
-**flow failed** · head `a1b2c3d` · $0.002100 · 21.4s
-
-| Status | Lane | Result | Proof | Spend |
-|---|---|---|---|--:|
-| ● passed | review | 1 finding, 0 reproduced | ▰▱▱▱ suspected | $0.001200 |
-| ⊘ failed | flow | 1 of 2 tests passed | ▰▰▰▱ exercised | $0.000900 |
+**Lanes**
+- **review** · ● passed · 1 finding, 0 reproduced · ▰▱▱▱ suspected · $0.001200
+- **flow** · ⊘ failed · 1 of 2 tests passed · ▰▰▰▱ exercised · $0.000900
 
 ◆ 0 bugs · ◈ 0 risks · ○ 1 nit
 

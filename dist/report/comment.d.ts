@@ -16,7 +16,7 @@ export declare const LAST_REVIEWED_RE: RegExp;
  * the action: `action/sticky-comment.cjs` is self-contained CJS and ships the
  * live renderer. This file renders the same grammar from the shared
  * view-model so the golden suite (tests/unit/comment-golden.test.ts) can pin
- * the two against each other: header, verdict line, lane table and findings
+ * the two against each other: alert verdict card, lane list and findings
  * summary for every body, and the whole manifest-only and missing-key bodies.
  * Keep it honest or the parity suite guards nothing.
  */
@@ -134,6 +134,12 @@ export declare function skipPresentation(cr: CodeReviewInput): {
     proof: Proof;
     line: string;
 };
+/** GitHub alert type for a rendered status label. Colors come from GitHub. */
+export declare function alertTypeForStatus(status: string): string;
+/** The colored verdict card at the top of the comment. */
+export declare function verdictAlert(status: string, verdict: string): string[];
+/** One compact line per lane, in canonical order, readable on phones. */
+export declare function laneList(rows: LaneRow[]): string[];
 /** Headline status and word, shared by the comment and the HTML report. */
 export declare function verdictOf(ok: boolean | undefined, aggregate: LaneStatus | undefined, cr: CodeReviewInput | undefined): {
     status: LaneStatus;

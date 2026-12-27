@@ -1,12 +1,11 @@
 <!-- argus-reviewer -->
-### Argus: ⊘ needs changes
+> [!CAUTION]
+> ### <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture> Argus: ⊘ needs changes
+> **3 findings, none reproduced** · $0.000739
 
-**3 findings, none reproduced** · $0.000739
-
-| Status | Lane | Result | Proof | Spend |
-|---|---|---|---|--:|
-| ⊘ failed | review | 3 findings, 0 reproduced | ▰▱▱▱ suspected | $0.000739 |
-| – skipped | flow | run lane disabled |  |  |
+**Lanes**
+- **review** · ⊘ failed · 3 findings, 0 reproduced · ▰▱▱▱ suspected · $0.000739
+- **flow** · – skipped · run lane disabled
 
 ◆ 1 bug · ◈ 1 risk · ○ 1 nit
 

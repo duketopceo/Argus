@@ -1,14 +1,13 @@
 <!-- argus-reviewer -->
-### Argus: ⊘ failed
+> [!CAUTION]
+> ### <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture> Argus: ⊘ failed
+> **flow failed, app failed** · head `` `](http `` · $0.003700 · 38.1s
 
-**flow failed, app failed** · head `` `](http `` · $0.003700 · 38.1s
-
-| Status | Lane | Result | Proof | Spend |
-|---|---|---|---|--:|
-| ● passed | review | ok `code` \| pipe | ▰▱▱▱ suspected | $0.002100 |
-| ⊘ failed | flow | secret ••• inside | ▰▰▰▱ exercised | $0.000800 |
-| ⊘ failed | app | line one line two \| pipe-break `tick` ••• xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx | ▰▰▰▱ exercised | $0.000800 |
-| – skipped | a0 | not selected |  |  |
+**Lanes**
+- **review** · ● passed · ok `code` \| pipe · ▰▱▱▱ suspected · $0.002100
+- **flow** · ⊘ failed · secret ••• inside · ▰▰▰▱ exercised · $0.000800
+- **app** · ⊘ failed · line one line two \| pipe-break `tick` ••• xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx · ▰▰▰▱ exercised · $0.000800
+- **a0** · – skipped · not selected
 
 No code review report is attached to this run.
 

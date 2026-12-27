@@ -2,9 +2,9 @@
   Comment frame. A fragment, not a page: scripts/render-brand.mjs
   fills the body slot with the comment golden rendered to HTML and drops the
   result into the hero and social templates. Styled after GitHub's markdown
-  rendering so the figure shows the comment as a PR author meets it: plain
-  text glyphs, no status colors (GitHub markdown has none), folds collapsed.
-  Colors come only from tokens.css.
+  rendering so the figure shows the comment as a PR author meets it: alert
+  cards for status color, plain text glyphs, folds collapsed. Colors come
+  only from tokens.css.
 -->
 <style>
   .cf {
@@ -47,6 +47,84 @@
   }
   .cf-body > :last-child {
     margin-bottom: 0;
+  }
+  .cf .markdown-alert {
+    --cf-alert-color: var(--argus-color-ink-2);
+    --cf-alert-bg: var(--argus-color-canvas);
+    margin: 0 0 var(--argus-space-12);
+    padding: 12px 14px 2px;
+    border-left: 3px solid var(--cf-alert-color);
+    border-radius: var(--argus-radius-xs);
+    background: var(--cf-alert-bg);
+  }
+  .cf .markdown-alert-tip {
+    --cf-alert-color: var(--argus-color-passed);
+    --cf-alert-bg: var(--argus-color-passed-tint);
+  }
+  .cf .markdown-alert-caution {
+    --cf-alert-color: var(--argus-color-failed);
+    --cf-alert-bg: var(--argus-color-failed-tint);
+  }
+  .cf .markdown-alert-warning {
+    --cf-alert-color: var(--argus-color-caution);
+    --cf-alert-bg: var(--argus-color-caution-tint);
+  }
+  .cf .markdown-alert-note {
+    --cf-alert-color: var(--argus-color-ink-2);
+    --cf-alert-bg: var(--argus-color-canvas);
+  }
+  .cf .markdown-alert-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 6px;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    color: var(--cf-alert-color);
+  }
+  .cf .markdown-alert-title svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    fill: currentColor;
+  }
+  .cf .markdown-alert h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 6px;
+  }
+  .cf .markdown-alert > :last-child {
+    margin-bottom: 12px;
+  }
+  .cf-eye,
+  .cf-eye img {
+    display: block;
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+  .cf-body > ul {
+    margin: 0 0 var(--argus-space-12);
+    padding: 0;
+    list-style: none;
+  }
+  .cf-body > ul li {
+    position: relative;
+    margin: 0 0 4px;
+    padding-left: 14px;
+    line-height: 20px;
+  }
+  .cf-body > ul li::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 8px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--argus-color-ink-3);
   }
   .cf h3 {
     margin: 0 0 var(--argus-space-12);
