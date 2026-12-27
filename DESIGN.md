@@ -671,7 +671,7 @@ Each screen lists the pragmatic **first pass** and the **ceiling**.
 - One layout grammar for all three bodies: alert verdict card → lane list →
   findings summary → folds → ledger footer.
 - Uses GitHub alert colors for status (tip green, caution red, warning amber,
-  note neutral), §6.7 glyphs, and one theme-aware 20 px eye mark in the
+  note blue), §6.7 glyphs, and one theme-aware 20 px eye mark in the
   heading. Codenames go and plain words take their place:
   "Jev" becomes "confidence model", "triage unadjudicated" becomes "risk
   triage unavailable", and HTTP codes move into a collapsed "Diagnostics" fold.

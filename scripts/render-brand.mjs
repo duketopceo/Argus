@@ -118,17 +118,17 @@ export function inline(text) {
   const codes = []
   const raw = []
   let s = text
-  if (s.includes(EYE_MARK)) {
-    raw.push(eyeMarkHtml())
-    s = s.replace(EYE_MARK, '\u00010\u0001')
-  }
-  // Code spans first (CommonMark: a run of n backticks closes on the next run of n).
+  // Code spans first: literal EYE_MARK text inside backticks must stay code.
   s = s.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_, ticks, body) => {
     let code = body
     if (ticks.length > 1 && code.startsWith(' ') && code.endsWith(' ')) code = code.slice(1, -1)
     codes.push(`<code>${escapeHtml(code)}</code>`)
     return `\u0000${codes.length - 1}\u0000`
   })
+  if (s.includes(EYE_MARK)) {
+    raw.push(eyeMarkHtml())
+    s = s.replace(EYE_MARK, '\u00010\u0001')
+  }
   s = escapeHtml(s.replace(/\\\|/g, '|'))
   s = s.replace(/&lt;br&gt;/g, '<br>').replace(/&lt;(\/?)sub&gt;/g, '<$1sub>')
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')

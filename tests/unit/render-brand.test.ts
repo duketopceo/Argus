@@ -88,6 +88,14 @@ describe('comment markdown to HTML', () => {
     expect(commentToHtml('a <picture><img src=x onerror=alert(1)></picture>')).toContain('&lt;picture&gt;')
   })
 
+  it('keeps the exact eye mark literal inside code spans', () => {
+    const match = loadSource().markdown.match(/### (<picture>.*?<\/picture>)/)
+    if (!match?.[1]) throw new Error('fixture comment is missing the eye mark')
+    const html = commentToHtml(`\`${match[1]}\``)
+    expect(html).toContain('<code>&lt;picture&gt;')
+    expect(html).not.toContain('<img')
+  })
+
   it('throws on markdown the comment never emits, instead of guessing', () => {
     expect(() => commentToHtml('````suggestion\nx\n````')).toThrow(/unsupported markdown/)
     expect(() => commentToHtml('<div>raw</div>')).toThrow(/unsupported markdown/)
