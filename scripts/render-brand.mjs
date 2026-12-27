@@ -84,22 +84,58 @@ export function formatUsd(usd) {
 const escapeHtml = (s) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
+const EYE_MARK =
+  '<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture>'
+
+/** Local, theme-aware copy of the eye mark embedded in the comment heading. */
+function eyeMarkHtml() {
+  return '<picture class="cf-eye"><source srcset="../export/mark-24-dark.svg" media="(prefers-color-scheme: dark)"><img src="../export/mark-24-light.svg" width="20" height="20" alt=""></picture>'
+}
+
+const ALERT_TITLES = { tip: 'Tip', caution: 'Caution', warning: 'Warning', note: 'Note' }
+const ALERT_ICONS = {
+  tip: '<path d="M8 1.5a4.5 4.5 0 0 0-2.79 8.03c.47.37.79.88.79 1.48V12h4v-.99c0-.6.32-1.11.79-1.48A4.5 4.5 0 0 0 8 1.5Zm-2 12h4V15H6v-1.5Z"/>',
+  caution: '<path d="M4.47.22A.75.75 0 0 1 5 0h6c.2 0 .39.08.53.22l4.25 4.25c.14.14.22.33.22.53v6a.75.75 0 0 1-.22.53l-4.25 4.25a.75.75 0 0 1-.53.22H5a.75.75 0 0 1-.53-.22L.22 11.53A.75.75 0 0 1 0 11V5c0-.2.08-.39.22-.53L4.47.22ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/>',
+  warning: '<path d="M8.22 1.75a.75.75 0 0 0-1.3 0L1.1 12.3a.75.75 0 0 0 .65 1.2h12.5a.75.75 0 0 0 .65-1.2L8.22 1.75ZM7.25 5h1.5v4h-1.5V5Zm0 5.5h1.5V12h-1.5v-1.5Z"/>',
+  note: '<path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm.75 3v1.5h-1.5V4.5h1.5Zm0 2.5v4.5h-1.5V8h1.5Z"/>',
+}
+
+function alertHtml(type, inner) {
+  const blocks = inner.map((l) => {
+    if (l.startsWith('### ')) return `<h3>${inline(l.slice(4))}</h3>`
+    return `<p>${inline(l)}</p>`
+  })
+  return [
+    `<div class="markdown-alert markdown-alert-${type} cf-alert">`,
+    `<p class="markdown-alert-title"><svg viewBox="0 0 16 16" aria-hidden="true">${ALERT_ICONS[type]}</svg>${ALERT_TITLES[type]}</p>`,
+    ...blocks,
+    '</div>',
+  ].join('')
+}
+
 /** Inline markdown: code spans, bold, emphasis, links, and the <br>/<sub> tags the comment uses. */
 export function inline(text) {
   const codes = []
-  // Code spans first (CommonMark: a run of n backticks closes on the next run of n).
-  let s = text.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_, ticks, body) => {
+  const raw = []
+  let s = text
+  // Code spans first: literal EYE_MARK text inside backticks must stay code.
+  s = s.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_, ticks, body) => {
     let code = body
     if (ticks.length > 1 && code.startsWith(' ') && code.endsWith(' ')) code = code.slice(1, -1)
     codes.push(`<code>${escapeHtml(code)}</code>`)
     return `\u0000${codes.length - 1}\u0000`
   })
+  if (s.includes(EYE_MARK)) {
+    raw.push(eyeMarkHtml())
+    s = s.replace(EYE_MARK, '\u00010\u0001')
+  }
   s = escapeHtml(s.replace(/\\\|/g, '|'))
   s = s.replace(/&lt;br&gt;/g, '<br>').replace(/&lt;(\/?)sub&gt;/g, '<$1sub>')
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   s = s.replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<em>$2</em>')
   s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>')
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[Number(i)])
+  s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[Number(i)])
+  return s.replace(/\u0001(\d+)\u0001/g, (_, i) => raw[Number(i)])
 }
 
 function splitRow(line) {
@@ -131,9 +167,9 @@ function table(rows) {
 
 /**
  * GitHub-flavored markdown to HTML for the constructs the sticky comment
- * emits: the sentinel, ### headings, paragraphs, tables, lists, quoted
- * notices and <details> folds. Anything else (a code fence, a raw HTML
- * block) throws, so a renderer change cannot silently produce a wrong hero.
+ * emits: the sentinel, alert verdict cards, ### headings, paragraphs, tables,
+ * lists, quoted notices and <details> folds. Anything else throws, so a
+ * renderer change cannot silently produce a wrong hero.
  */
 export function commentToHtml(markdown) {
   const lines = markdown.replace(/\n+$/, '').split('\n')
@@ -141,7 +177,15 @@ export function commentToHtml(markdown) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     if (line === '' || line === '<!-- argus-reviewer -->') continue
-    if (line.startsWith('### ')) out.push(`<h3>${inline(line.slice(4))}</h3>`)
+    const alert = /^> \[!(TIP|CAUTION|WARNING|NOTE)\]$/.exec(line)
+    if (alert) {
+      const type = alert[1].toLowerCase()
+      const inner = []
+      while (lines[++i]?.startsWith('> ')) inner.push(lines[i].slice(2))
+      i--
+      if (inner.length === 0) throw new Error(`render-brand: empty alert at line ${i + 1}`)
+      out.push(alertHtml(type, inner))
+    } else if (line.startsWith('### ')) out.push(`<h3>${inline(line.slice(4))}</h3>`)
     else if (line === '<details>') out.push('<details>')
     else if (line === '</details>') out.push('</details>')
     else if (/^<summary>.*<\/summary>$/.test(line)) out.push(`<summary>${inline(line.slice(9, -10))}</summary>`)

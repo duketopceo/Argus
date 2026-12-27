@@ -1,14 +1,13 @@
 <!-- argus-reviewer -->
-### Argus: – skipped by design
+> [!NOTE]
+> ### <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture> Argus: – skipped by design
+> **Skipped by design:** Argus is disabled for this workflow (`enabled: false`). No review ran.
 
-**Skipped by design:** Argus is disabled for this workflow (`enabled: false`). No review ran.
-
-| Status | Lane | Result | Proof | Spend |
-|---|---|---|---|--:|
-| – skipped by design | review | skipped by design · disabled |  |  |
-| – skipped by design | flow | skipped by design · disabled |  |  |
-| – skipped by design | app | skipped by design · disabled |  |  |
-| – skipped by design | a0 | skipped by design · disabled |  |  |
+**Lanes**
+- **review** · – skipped by design · skipped by design · disabled
+- **flow** · – skipped by design · skipped by design · disabled
+- **app** · – skipped by design · skipped by design · disabled
+- **a0** · – skipped by design · skipped by design · disabled
 
 Set the workflow `enabled` input to true to run Argus.
 

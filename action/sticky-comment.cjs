@@ -20,6 +20,8 @@ const {
   cell,
   code,
   plural,
+  laneList,
+  verdictAlert,
   STATUS_GLYPH,
   PROOF_LEVELS,
   SEVERITY_GLYPH,
@@ -232,17 +234,9 @@ function flowLaneRow(report) {
 }
 
 // --- the one layout ---------------------------------------------------------
-// header, verdict line, lane table, findings summary, folds, footer. Every
+// alert verdict card, lane list, findings summary, folds, footer. Every
 // body below is this layout with different parts; the first screen stays
 // within 12 lines before the first fold.
-
-function laneTable(rows) {
-  const lines = ['| Status | Lane | Result | Proof | Spend |', '|---|---|---|---|--:|']
-  for (const r of rows) {
-    lines.push(`| ${r.statusLabel ?? statusText(r.status)} | ${cell(r.lane)} | ${cell(r.result)} | ${proofText(r.proof)} | ${r.spend} |`)
-  }
-  return lines
-}
 
 /** Header word: a failed run is never shown with a positive verdict. */
 function headline(ok, aggregateStatus, codeReview) {
@@ -386,7 +380,8 @@ function layout({ status, verdict, rows, summary, folds, meta, runUrl, walkthrou
   const notices = Array.isArray(meta.notices) ? meta.notices : []
   const collapsed = new Set()
   const render = () => {
-    const lines = [SENTINEL, `### Argus: ${status}`, '', verdict, '', ...laneTable(rows), '']
+    const lines = [SENTINEL, ...verdictAlert(status, verdict), '']
+    if (rows.length > 0) lines.push(...laneList(rows), '')
     if (walkthrough !== undefined) lines.push(walkthrough, '')
     lines.push(summary, '')
     for (const n of notices) lines.push(`> ${n}`, '')
@@ -916,7 +911,7 @@ function renderNoReportBody(reportDir, runUrl, meta = {}) {
 
 /** Lane table rows (string lines) for a parsed run-manifest.json. */
 function renderManifestLanes(manifest, codeReview) {
-  return laneTable(manifestLaneRows(manifest, codeReview))
+  return laneList(manifestLaneRows(manifest, codeReview))
 }
 
 /**

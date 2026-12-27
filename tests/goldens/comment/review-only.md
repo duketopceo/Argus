@@ -1,12 +1,11 @@
 <!-- argus-reviewer -->
-### Argus: ⊘ needs changes
+> [!CAUTION]
+> ### <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture> Argus: ⊘ needs changes
+> **1 finding reproduced** in `src/pager.ts` · head `a1b2c3d` · $0.001400
 
-**1 finding reproduced** in `src/pager.ts` · head `a1b2c3d` · $0.001400
-
-| Status | Lane | Result | Proof | Spend |
-|---|---|---|---|--:|
-| ⊘ failed | review | 2 findings, 1 reproduced | ▰▰▰▰ reproduced | $0.001400 |
-| – skipped | flow | run lane disabled |  |  |
+**Lanes**
+- **review** · ⊘ failed · 2 findings, 1 reproduced · ▰▰▰▰ reproduced · $0.001400
+- **flow** · – skipped · run lane disabled
 
 ◆ 1 bug · ◈ 0 risks · ○ 1 nit · 1 suggestion ready to commit
 

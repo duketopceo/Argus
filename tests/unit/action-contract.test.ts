@@ -51,6 +51,14 @@ import { fixtureLane, fixtureManifest } from '../fixtures/manifest.js'
 const execFileAsync = promisify(execFile)
 const ACTION = join(process.cwd(), 'action')
 
+function statusOf(body: string): string {
+  return /^> ### .*?Argus: (.+)$/m.exec(body)?.[1] ?? ''
+}
+
+function laneLines(body: string): string[] {
+  return body.split('\n').filter((l) => /^- \*\*(review|flow|app|a0)\*\* · /.test(l))
+}
+
 describe('action input contract', () => {
   it('renders fingerprint cache economics in the sticky summary', () => {
     const body = renderStickyBody(
@@ -479,8 +487,8 @@ describe('action input contract', () => {
   })
 })
 
-// U4/R6: the sticky's first screen (header, verdict line, lane table,
-// findings summary) carries the verdict and honest counts ahead of every fold.
+// U4/R6: the sticky's first screen (verdict card, lane list, findings
+// summary) carries the verdict and honest counts ahead of every fold.
 // Whole-body layout is pinned by the goldens in comment-golden.test.ts.
 describe('sticky review top block (U4)', () => {
   const runReport = {
@@ -542,9 +550,9 @@ describe('sticky review top block (U4)', () => {
 
     const body = renderStickyBody(runReport, cr, 'https://github.com/run/1', false, undefined)
 
-    expect(body.indexOf('<!-- argus-reviewer -->')).toBeLessThan(body.indexOf('### Argus:'))
-    expect(body.indexOf('### Argus:')).toBeLessThan(body.indexOf('<details>'))
-    expect(body).toContain('### Argus: ⊘ needs changes\n')
+    expect(body.indexOf('<!-- argus-reviewer -->')).toBeLessThan(body.indexOf('> [!CAUTION]'))
+    expect(body.indexOf('> [!CAUTION]')).toBeLessThan(body.indexOf('<details>'))
+    expect(statusOf(body)).toBe('⊘ needs changes')
     expect(body).toContain('**1 finding reproduced** in `a.ts`')
     expect(body).toContain('◆ 1 bug · ◈ 1 risk · ○ 1 nit\n')
     expect(body.indexOf('◆ 1 bug')).toBeLessThan(body.indexOf('<details>'))
@@ -555,7 +563,8 @@ describe('sticky review top block (U4)', () => {
     const cr = review({ verdict: 'pass', summary: 'clean diff' })
     const body = renderStickyBody(runReport, cr, 'https://github.com/run/1', true, undefined)
 
-    expect(body).toContain('### Argus: ● clean\n')
+    expect(body).toContain('> [!TIP]\n')
+    expect(statusOf(body)).toBe('● clean')
     expect(body).toContain('**No findings**')
     expect(body).toContain('◆ 0 bugs · ◈ 0 risks · ○ 0 nits\n')
     expect(body).not.toContain('reproduced**')
@@ -679,7 +688,7 @@ describe('sticky review top block (U4)', () => {
     const body = renderReviewOnlyBody(cr, 'https://github.com/run/1', false, undefined)
 
     expect(body.indexOf('**1 finding reproduced**')).toBeLessThan(body.indexOf('<details>'))
-    expect(body).toContain('| – skipped | flow | run lane disabled |  |  |')
+    expect(body).toContain('- **flow** · – skipped · run lane disabled')
   })
 
   it('states review scope exclusions in Diagnostics', () => {
@@ -1328,7 +1337,7 @@ describe('action review poster (U3)', () => {
       expect(status.params.state).toBe('failure')
       expect(status.params.description).toBe('⊘ needs changes · 1 finding · $0.004210')
       const sticky = calls.find((x) => x.method === 'createComment')!.params.body as string
-      expect(sticky).toContain('### Argus: ⊘ needs changes')
+      expect(statusOf(sticky)).toBe('⊘ needs changes')
     })
 
     it('a clean review reads as the clean verdict', async () => {
@@ -1659,7 +1668,7 @@ describe('action review poster (U3)', () => {
       expect(statuses[0].params.state).toBe('success')
       expect(statuses[0].params.description).toBe('– skipped by design · disabled')
       const sticky = calls.find((x) => x.method === 'createComment')!.params.body as string
-      expect(sticky).toContain('### Argus: – skipped by design')
+      expect(statusOf(sticky)).toBe('– skipped by design')
       assertBounded(statuses)
     })
 
@@ -1970,9 +1979,7 @@ describe('manifest comment parity (U5)', () => {
   const manifest = fixtureManifest()
 
   function laneRows(body: string): string[] {
-    return body
-      .split('\n')
-      .filter((l) => /^\| [^|]+ \| (review|flow|app|a0) \|/.test(l))
+    return laneLines(body)
   }
   const meta = { version: '0.0.0' }
 
@@ -1992,7 +1999,7 @@ describe('manifest comment parity (U5)', () => {
     const cjsBody = renderManifestBody(manifest, undefined, undefined, meta)
     const tsBody = renderManifestComment(manifest, meta)
     for (const text of [
-      '| Status | Lane | Result | Proof | Spend |',
+      '**Lanes**',
       '**Fingerprint cache:** 2 hit(s) · 1 miss(es) · 1 heal(s)',
     ]) {
       expect(cjsBody).toContain(text)
@@ -2013,10 +2020,9 @@ describe('manifest comment parity (U5)', () => {
     for (const row of tsRows) {
       expect(row).not.toContain('sk-or-v1-leak-here')
     }
-    const appRow = tsRows.find((r) => r.includes(' | app | ')) ?? ''
+    const appRow = tsRows.find((r) => r.includes('**app**')) ?? ''
     expect(appRow).toContain('line one line two \\| pipe-break')
-    // Five column delimiters; every other pipe must be backslash-escaped.
-    expect(appRow.match(/(?<!\\)\|/g)).toHaveLength(6)
+    expect(appRow.match(/(?<!\\)\|/g)).toBeNull()
   })
 
   it('a verify run with only a manifest renders the lane block in the sticky', async () => {
@@ -2088,9 +2094,9 @@ describe('manifest comment parity (U5)', () => {
       const sticky = calls.find((c) => c.method === 'createComment')
       expect(sticky).toBeDefined()
       const body = sticky!.params.body as string
-      expect(body).toContain('### Argus: ⊘ failed\n')
+      expect(statusOf(body)).toBe('⊘ failed')
       expect(body).toContain(
-        '| ◐ inconclusive | a0 | delegation returned — self-reported | ▰▱▱▱ suspected | unmetered |',
+        '- **a0** · ◐ inconclusive · delegation returned — self-reported · ▰▱▱▱ suspected · unmetered',
       )
       // The manifest aggregate is the verdict — no run.json exists.
       const status = calls.find((c) => c.method === 'createCommitStatus')
@@ -2189,7 +2195,7 @@ describe('manifest comment parity (U5)', () => {
       const body = sticky!.params.body as string
       // R11: stale is told apart from missing and unreadable, with both SHAs.
       expect(body).toContain('**Manifest stale:** manifest `fffffff` ≠ head unknown')
-      expect(body).not.toContain('| a0 |')
+      expect(body).not.toContain('**a0**')
     } finally {
       for (const [k, v] of Object.entries(saved)) {
         if (v === undefined) Reflect.deleteProperty(process.env, k)
@@ -2275,7 +2281,7 @@ describe('manifest comment parity (U5)', () => {
       const body = sticky!.params.body as string
       expect(body).toContain('**Manifest stale:**')
       expect(body).toContain('came from another workflow run')
-      expect(body).not.toContain('| a0 |')
+      expect(body).not.toContain('**a0**')
     } finally {
       for (const [k, v] of Object.entries(saved)) {
         if (v === undefined) Reflect.deleteProperty(process.env, k)

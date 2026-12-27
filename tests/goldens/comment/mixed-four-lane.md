@@ -1,14 +1,13 @@
 <!-- argus-reviewer -->
-### Argus: ⊘ needs changes
+> [!CAUTION]
+> ### <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture> Argus: ⊘ needs changes
+> **2 findings reproduced** in `src/discount.ts` · head `a1b2c3d` · $0.004210 · 38.1s
 
-**2 findings reproduced** in `src/discount.ts` · head `a1b2c3d` · $0.004210 · 38.1s
-
-| Status | Lane | Result | Proof | Spend |
-|---|---|---|---|--:|
-| ⊘ failed | review | 3 findings, 2 reproduced | ▰▰▰▰ reproduced | $0.003100 |
-| ● passed | flow | 4 of 4 journeys, 1 healed | ▰▰▰▱ exercised | $0.001110 |
-| – skipped | app | not selected |  |  |
-| ◐ inconclusive | a0 | agent report is self-reported | ▰▱▱▱ suspected | unmetered |
+**Lanes**
+- **review** · ⊘ failed · 3 findings, 2 reproduced · ▰▰▰▰ reproduced · $0.003100
+- **flow** · ● passed · 4 of 4 journeys, 1 healed · ▰▰▰▱ exercised · $0.001110
+- **app** · – skipped · not selected
+- **a0** · ◐ inconclusive · agent report is self-reported · ▰▱▱▱ suspected · unmetered
 
 ◆ 2 bugs · ◈ 1 risk · ○ 0 nits · 1 high-confidence · 1 suggestion ready to commit
 

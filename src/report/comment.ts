@@ -35,7 +35,7 @@ export const LAST_REVIEWED_RE = /<!--\s*argus:last-reviewed-sha:([0-9a-f]{40})\s
  * the action: `action/sticky-comment.cjs` is self-contained CJS and ships the
  * live renderer. This file renders the same grammar from the shared
  * view-model so the golden suite (tests/unit/comment-golden.test.ts) can pin
- * the two against each other: header, verdict line, lane table and findings
+ * the two against each other: alert verdict card, lane list and findings
  * summary for every body, and the whole manifest-only and missing-key bodies.
  * Keep it honest or the parity suite guards nothing.
  */
@@ -299,12 +299,46 @@ function flowRow(report: ReportInput | undefined): LaneRow {
   }
 }
 
-function laneTable(rows: LaneRow[]): string[] {
-  const lines = ['| Status | Lane | Result | Proof | Spend |', '|---|---|---|---|--:|']
+const ARGUS_EYE_MARK =
+  '<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture>'
+
+const ALERT_BY_GLYPH: Record<string, string> = {
+  [STATUS_GLYPH.passed]: 'TIP',
+  [STATUS_GLYPH.failed]: 'CAUTION',
+  [STATUS_GLYPH.inconclusive]: 'WARNING',
+  [STATUS_GLYPH.blocked]: 'WARNING',
+  [STATUS_GLYPH.unavailable]: 'WARNING',
+  [STATUS_GLYPH.skipped]: 'NOTE',
+}
+
+/** GitHub alert type for a rendered status label. Colors come from GitHub. */
+export function alertTypeForStatus(status: string): string {
+  return ALERT_BY_GLYPH[status.trimStart().charAt(0)] ?? 'NOTE'
+}
+
+/** The colored verdict card at the top of the comment. */
+export function verdictAlert(status: string, verdict: string): string[] {
+  const lines = [
+    `> [!${alertTypeForStatus(status)}]`,
+    `> ### ${ARGUS_EYE_MARK} Argus: ${status}`,
+  ]
+  const lead = String(verdict).replace(/[\r\n]+/g, ' ').trim()
+  if (lead !== '') lines.push(`> ${lead}`)
+  return lines
+}
+
+/** One compact line per lane, in canonical order, readable on phones. */
+export function laneList(rows: LaneRow[]): string[] {
+  if (!Array.isArray(rows) || rows.length === 0) return []
+  const lines = ['**Lanes**']
   for (const r of rows) {
-    lines.push(
-      `| ${r.statusLabel ?? statusText(r.status)} | ${cell(r.lane)} | ${cell(r.result)} | ${proofText(r.proof)} | ${r.spend} |`,
-    )
+    const bits = [`**${cell(r.lane)}**`, r.statusLabel ?? statusText(r.status)]
+    const result = cell(r.result)
+    if (result !== '') bits.push(result)
+    const proof = proofText(r.proof)
+    if (proof !== '') bits.push(proof)
+    if (r.spend !== '') bits.push(r.spend)
+    lines.push(`- ${bits.join(' · ')}`)
   }
   return lines
 }
@@ -460,7 +494,8 @@ function head(
   summary: string,
   walkthrough?: string,
 ): string[] {
-  const lines = [SENTINEL, `### Argus: ${status}`, '', verdict, '', ...laneTable(rows), '']
+  const lines = [SENTINEL, ...verdictAlert(status, verdict), '']
+  if (rows.length > 0) lines.push(...laneList(rows), '')
   if (walkthrough !== undefined) lines.push(walkthrough, '')
   lines.push(summary, '')
   return lines

@@ -120,15 +120,15 @@
         <li>
           <span class="chip">1</span>
           <div>
-            <h2>Verdict and proof</h2>
-            <p>Needs changes. The proof meter shows how far each finding was tested.</p>
+            <h2>Verdict card</h2>
+            <p>GitHub's alert colors the card by status. One summary line carries the findings, head and spend.</p>
           </div>
         </li>
         <li>
           <span class="chip">2</span>
           <div>
             <h2>Lanes</h2>
-            <p>Each lane reports its own status. One that did not run says skipped.</p>
+            <p>Each lane reports status, result and proof on one line. A lane that did not run says skipped.</p>
           </div>
         </li>
         <li>
@@ -143,7 +143,8 @@
     </div>
     <script>
       // Place the callouts on the rendered comment: 1 brackets the verdict
-      // heading and line, 2 brackets the lane table, 3 boxes the Spend column.
+      // card heading and summary, 2 brackets the lane list, 3 boxes the total
+      // spend in the summary line.
       document.addEventListener('slots-filled', async () => {
         try {
         void document.body.offsetHeight
@@ -151,10 +152,11 @@
         const stage = document.querySelector('.stage')
         const overlay = document.querySelector('.overlay')
         const body = stage.querySelector('.cf-body')
-        const h3 = body.querySelector('h3')
-        const verdict = h3.nextElementSibling
-        const table = body.querySelector('table')
-        if (!h3 || !verdict || !table) throw new Error('hero: comment has no verdict or lane table')
+        const alert = body.querySelector('.cf-alert')
+        const h3 = alert && alert.querySelector('h3')
+        const verdict = h3 && h3.nextElementSibling
+        const lanes = [...body.children].find((el) => el.tagName === 'UL')
+        if (!alert || !h3 || !verdict || !lanes) throw new Error('hero: comment has no verdict card or lane list')
         const base = stage.getBoundingClientRect()
         const rel = (r) => ({ top: r.top - base.top, bottom: r.bottom - base.top, left: r.left - base.left, right: r.right - base.left })
         const add = (cls, style, text) => {
@@ -173,13 +175,25 @@
         const head = rel(h3.getBoundingClientRect())
         const line = rel(verdict.getBoundingClientRect())
         bracket(1, head.top - 2, line.bottom + 2)
-        const t = rel(table.getBoundingClientRect())
-        bracket(2, t.top, t.bottom)
-        const col = table.rows[0].cells.length - 1
-        const first = rel(table.rows[0].cells[col].getBoundingClientRect())
-        const last = rel(table.rows[table.rows.length - 1].cells[col].getBoundingClientRect())
-        add('box', { left: `${first.left - 4}px`, top: `${first.top - 4}px`, width: `${first.right - first.left + 8}px`, height: `${last.bottom - first.top + 8}px` })
-        add('chip', { left: `${first.right + 12}px`, top: `${(first.top + last.bottom) / 2 - 11}px` }, '3')
+        const lanesTop = lanes.previousElementSibling
+        const firstLane = rel((lanesTop || lanes).getBoundingClientRect())
+        const lastLane = rel(lanes.getBoundingClientRect())
+        bracket(2, firstLane.top - 2, lastLane.bottom + 2)
+        const walker = document.createTreeWalker(verdict, NodeFilter.SHOW_TEXT)
+        let spendNode
+        let spendIndex = -1
+        while (walker.nextNode()) {
+          const n = walker.currentNode
+          const i = n.textContent.lastIndexOf('$')
+          if (i !== -1) { spendNode = n; spendIndex = i; break }
+        }
+        if (!spendNode) throw new Error('hero: verdict line has no spend')
+        const range = document.createRange()
+        range.setStart(spendNode, spendIndex)
+        range.setEnd(spendNode, spendNode.textContent.length)
+        const spend = rel(range.getBoundingClientRect())
+        add('box', { left: `${spend.left - 4}px`, top: `${spend.top - 4}px`, width: `${spend.right - spend.left + 8}px`, height: `${spend.bottom - spend.top + 8}px` })
+        add('chip', { left: `${spend.right + 12}px`, top: `${(spend.top + spend.bottom) / 2 - 11}px` }, '3')
         document.documentElement.dataset.ready = '1'
         } catch (e) {
           document.documentElement.dataset.ready = String(e && e.message)

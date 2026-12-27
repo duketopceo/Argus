@@ -330,7 +330,7 @@ marks. Masters live in `assets/brand/` (new), with exports in
 | A13 | **Empty-state illustrations (4)** | Monoline, same stroke as A3, max 2 tones (ink-3 + accent), 160×120. (1) "No runs yet": a closed eye over a blank ledger line. (2) "No OpenRouter key": an eye with an unthreaded key tick. (3) "Nothing to heal": an open eye over a level line. (4) "Manifest unreadable": an eye over a torn ledger edge. Each one pairs with a command to copy. | Hand SVG. | P1 |
 | A14 | **Motion assets** | (a) **Scan**: while a lane runs, the pupil drifts along the iris ring (1.6 s loop, ease-in-out). (b) **Blink-to-state**: when a lane resolves, the lid closes and reopens into the final status glyph (260 ms). (c) **Terminal spinner**: 4 frames `◌ ◍ ◎ ◉` at 120 ms. (d) **Tally tick** when the cost ledger increments (the number rolls, 180 ms). (e) **Idle glance**: the full mark rests, glances left, glances right and blinks once every 7.2 s (ease-in-out). Reduced-motion fallbacks: static half-lid for running, an instant swap for resolve, and no animation on the mark. | SVG + CSS keyframes (no Lottie, no JS animation library). The mark idle source is Blood in `assets/brand/eye-motion/`; its generated CSS is committed as `motion.css` and inlined only into full-mark exports. Terminal frames in code. | P1 |
 | A15 | **Type assets** | Self-hosted, subset WOFF2 of Schibsted Grotesk (wght 400-700 + italic 400) and Martian Mono (wght 400-600, wdth 87.5-100), with OFL license files. Latin + Latin-1 + arrows/box-drawing for Mono. | `glyphhanger`/`pyftsubset`. Budget in §10. | P1 |
-| A16 | **Comment glyph images** (experiment) | **Dropped (§0.1): comments stay text only.** Was: optional SVG versions of A3/A4 hosted at a tag-pinned `raw.githubusercontent.com/duketopceo/Argus/<tag>/assets/brand/glyphs/*.svg` and embedded with `<img height="14" alt="passed">`. The Unicode fallback stays the default. | Exported from A3. | P2 |
+| A16 | **Comment eye mark** | The verdict heading embeds the existing 24 px mark as a theme-aware `<picture>` from `main` (`mark-24-light.svg` / `mark-24-dark.svg`), `alt=""`. GitHub alerts carry status color; lane statuses stay text glyphs plus words. | Existing brand exports. | P2 |
 | A17 | **HTML run report template** | A self-contained `report.html` (inline CSS/JS/fonts subset, no network) written next to `run-manifest.json`, uploaded with the workflow artifacts and linked from the comment. It is the consumer-facing evidence viewer (§7.6). | Template in `src/report/html.ts`. | P2 (ceiling) |
 
 ---
@@ -346,7 +346,7 @@ marks. Masters live in `assets/brand/` (new), with exports in
 | **Playwright Trace Viewer** ([docs](https://playwright.dev/docs/trace-viewer)) | Time-travel: an action list, a duration timeline, before / action / after snapshots, and console/network filtered to the selected range. | Flow-lane evidence model: step list ↔ timeline ↔ before/after screenshot with click point | Its generic chrome |
 | **Chromatic** ([docs](https://www.chromatic.com/docs/test)) | Baseline / new / diff with accept-or-deny per snapshot. Denied changes stay listed as a to-do. | **Heal review**: Argus heals are cache diffs, which should be accepted or rejected, not just logged | Storybook-centric framing |
 | **CodeRabbit** ([walkthrough docs](https://docs.coderabbit.ai/pr-reviews/walkthroughs)) | A structured walkthrough comment with independent, collapsible sections, separate from inline comments. Every section is configurable. | Section independence, collapsed detail | The poem, emoji headers, and summary length. Argus should be shorter and blunter |
-| **Vercel bot** ([changelog](https://vercel.com/changelog/improved-formatting-for-pull-request-comments)) | A single compact status table: Name / Status / Preview / Updated, with one status word plus an icon. | The one-table-first comment grammar | Avatar images |
+| **Vercel bot** ([changelog](https://vercel.com/changelog/improved-formatting-for-pull-request-comments)) | A single compact status table: Name / Status / Preview / Updated, with one status word plus an icon. | Status-first first screen; on GitHub, alerts and lists survive narrow widths where tables do not | Avatar images |
 | **Meticulous** ([what's new](https://app.meticulous.ai/docs/agents/whats-new.md)) | The PR comment links out to a diff viewer. Reviewers record reject reasons. | Comment = verdict + link to rich evidence (A17) | Hosted SaaS dependency |
 | **ClickHouse** (`.../clickhouse/DESIGN.md`) | Numbers are the credibility moment: big stat figures in a confident face. | Spend figures set large in mono on README/social | Electric-yellow brand voltage |
 | **lazygit / k9s / Charm** ([OpenReplay on Charm TUIs](https://blog.openreplay.com/build-terminal-uis-charm/)) | Panes, a persistent key-hint footer, alt-screen, a resize-aware layout, and dialog overlays. | TUI layout grammar (§7.5) | Rainbow theming |
@@ -435,7 +435,7 @@ Token commitments: canvas #F4F5F7 / #0C0E12; ink #0E1116 / #E8EBF0;
 | Martian Mono data | Product: SHAs, $, models; width axis for density | Copyable/countable values only | The current all-mono UI flattens hierarchy. Mono becomes the data layer |
 | Light + dark, light default for docs/report | Anti-slop tell #3; GitHub users in both modes | Theme lock per surface | The comment and README must work in both GitHub themes anyway |
 | No cards in comment/report; hairline sections | Anti-slop tell #2; Linear | Grouping | Today there are seven bordered boxes for one-line contents |
-| Comment = one table + one verdict line | Vercel bot, CodeRabbit | First screen | Answers "blocked? proven? what needs me? cost?" before any fold |
+| Comment = colored verdict card + compact lane list | Vercel bot, CodeRabbit, GitHub alerts | First screen | Answers "blocked? proven? what needs me? cost?" before any fold; bullets wrap on phones |
 | Heal = accept/reject diff | Chromatic | Flow lane | A heal is a baseline change. It needs review, not a log line |
 | Evidence report as HTML artifact | Meticulous, Playwright trace | Consumer evidence | Consumers can't run the dashboard (`files` field) |
 | Spend set large in mono on marketing | ClickHouse | README/social only | "$0.000000 on cache hit" is the pitch |
@@ -668,9 +668,11 @@ Each screen lists the pragmatic **first pass** and the **ceiling**.
 
 **First pass:**
 
-- One layout grammar for all three bodies: header → verdict line → lane table →
+- One layout grammar for all three bodies: alert verdict card → lane list →
   findings summary → folds → ledger footer.
-- Uses only the §6.7 glyphs, with no logo or image (§0.1). Codenames go and plain words take their place:
+- Uses GitHub alert colors for status (tip green, caution red, warning amber,
+  note blue), §6.7 glyphs, and one theme-aware 20 px eye mark in the
+  heading. Codenames go and plain words take their place:
   "Jev" becomes "confidence model", "triage unadjudicated" becomes "risk
   triage unavailable", and HTTP codes move into a collapsed "Diagnostics" fold.
 
@@ -678,16 +680,15 @@ Target first screen (markdown, renders in both GitHub themes):
 
 ```markdown
 <!-- argus-reviewer -->
-### Argus: ⊘ needs changes
+> [!CAUTION]
+> ### <picture>…</picture> Argus: ⊘ needs changes
+> **2 bugs reproduced** in `src/discount.ts` · head `a1b2c3d` · $0.003100 · 38.1s
 
-**2 bugs reproduced** in `src/discount.ts` · head `a1b2c3d` · $0.003100 · 38.1s
-
-| Status | Lane | Result | Proof | Spend |
-|---|---|---|---|--:|
-| ⊘ failed | review | 3 findings, 2 reproduced | ▰▰▰▰ | $0.003100 |
-| ● passed | flow | 4 of 4 journeys, 1 healed | ▰▰▰▱ | $0.000000 |
-| ◐ inconclusive | a0 | agent report is self-reported | ▰▱▱▱ | unmetered |
-| – skipped | app | not selected | | |
+**Lanes**
+- **review** · ⊘ failed · 3 findings, 2 reproduced · ▰▰▰▰ reproduced · $0.003100
+- **flow** · ● passed · 4 of 4 journeys, 1 healed · ▰▰▰▱ exercised · $0.000000
+- **a0** · ◐ inconclusive · agent report is self-reported · ▰▱▱▱ suspected · unmetered
+- **app** · – skipped · not selected
 
 ◆ 2 bugs · ◈ 1 risk · ○ 0 nits · 1 suggestion ready to commit
 
@@ -919,9 +920,10 @@ or attempt supersedes it; completed runs replace pending on the same SHA.
 - Targets are at least 24×24 px (WCAG 2.5.8), and 32 px row height by default.
 - Motion: `prefers-reduced-motion` is respected everywhere (§6.5). No
   autoplaying video in the README. Use poster + controls.
-- Markdown: lane tables have header rows. Glyph cells are always followed by a
-  word in the same row. Images have meaningful `alt` (for example "Argus
-  verdict: needs changes, 2 bugs reproduced", not "screenshot").
+- Markdown: lanes are one bullet per line so they wrap on phones. Status glyphs
+  are always followed by a word. The heading eye mark is decorative (`alt=""`);
+  the verdict text carries the meaning. Screenshots have meaningful `alt` (for
+  example "Argus verdict: needs changes, 2 bugs reproduced", not "screenshot").
 - Terminal: respects `NO_COLOR`, works in a 16-color palette and on
   light-background terminals (no reliance on bright white text). The non-TTY
   output is plain lines.

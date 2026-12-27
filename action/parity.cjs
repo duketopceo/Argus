@@ -38,6 +38,7 @@ __export(parity_entry_exports, {
   STATUS_GLYPH: () => STATUS_GLYPH,
   VERDICT_LABEL: () => VERDICT_LABEL,
   VERDICT_STATUS: () => VERDICT_STATUS,
+  alertTypeForStatus: () => alertTypeForStatus,
   bestFindingProof: () => bestFindingProof,
   causeFromErrorCode: () => causeFromErrorCode,
   cell: () => cell,
@@ -50,6 +51,7 @@ __export(parity_entry_exports, {
   formatUsd: () => formatUsd,
   inlineDedupKey: () => inlineDedupKey,
   isArgusInlineBody: () => isArgusInlineBody,
+  laneList: () => laneList,
   laneProof: () => laneProof,
   manifestDuration: () => manifestDuration,
   manifestRow: () => manifestRow,
@@ -63,6 +65,7 @@ __export(parity_entry_exports, {
   reproducedCount: () => reproducedCount,
   sanitizeCommentText: () => sanitizeCommentText,
   shortHash: () => shortHash,
+  verdictAlert: () => verdictAlert,
   verdictGlyph: () => verdictGlyph,
   verdictLead: () => verdictLead
 });
@@ -428,6 +431,11 @@ function plural(n, one, many = `${one}s`) {
 function statusText(status) {
   return `${STATUS_GLYPH[status]} ${status}`;
 }
+function proofText(level) {
+  if (level === null) return "";
+  if (level === "none") return `${proofMeter(void 0)} none`;
+  return `${proofMeter(level)} ${level}`;
+}
 function findingsOf(cr) {
   return cr !== void 0 && Array.isArray(cr.findings) ? cr.findings : [];
 }
@@ -500,6 +508,41 @@ function skipPresentation(cr) {
     line: `Code review skipped: ${cell(cr.summary, 300)}`
   };
 }
+var ARGUS_EYE_MARK = '<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-dark.svg"><img src="https://raw.githubusercontent.com/duketopceo/Argus/main/assets/brand/export/mark-24-light.svg" width="20" height="20" alt=""></picture>';
+var ALERT_BY_GLYPH = {
+  [STATUS_GLYPH.passed]: "TIP",
+  [STATUS_GLYPH.failed]: "CAUTION",
+  [STATUS_GLYPH.inconclusive]: "WARNING",
+  [STATUS_GLYPH.blocked]: "WARNING",
+  [STATUS_GLYPH.unavailable]: "WARNING",
+  [STATUS_GLYPH.skipped]: "NOTE"
+};
+function alertTypeForStatus(status) {
+  return ALERT_BY_GLYPH[status.trimStart().charAt(0)] ?? "NOTE";
+}
+function verdictAlert(status, verdict) {
+  const lines = [
+    `> [!${alertTypeForStatus(status)}]`,
+    `> ### ${ARGUS_EYE_MARK} Argus: ${status}`
+  ];
+  const lead = String(verdict).replace(/[\r\n]+/g, " ").trim();
+  if (lead !== "") lines.push(`> ${lead}`);
+  return lines;
+}
+function laneList(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const lines = ["**Lanes**"];
+  for (const r of rows) {
+    const bits = [`**${cell(r.lane)}**`, r.statusLabel ?? statusText(r.status)];
+    const result = cell(r.result);
+    if (result !== "") bits.push(result);
+    const proof = proofText(r.proof);
+    if (proof !== "") bits.push(proof);
+    if (r.spend !== "") bits.push(r.spend);
+    lines.push(`- ${bits.join(" \xB7 ")}`);
+  }
+  return lines;
+}
 var settled = (s) => s === "passed" || s === "skipped";
 var MARKDOWN_LEAD = { strong: (s) => `**${s}**`, code, text: cell };
 function verdictLead(rows, cr, f = MARKDOWN_LEAD) {
@@ -549,6 +592,7 @@ function conclusionFromReport(report, missingKey = false) {
   STATUS_GLYPH,
   VERDICT_LABEL,
   VERDICT_STATUS,
+  alertTypeForStatus,
   bestFindingProof,
   causeFromErrorCode,
   cell,
@@ -561,6 +605,7 @@ function conclusionFromReport(report, missingKey = false) {
   formatUsd,
   inlineDedupKey,
   isArgusInlineBody,
+  laneList,
   laneProof,
   manifestDuration,
   manifestRow,
@@ -574,6 +619,7 @@ function conclusionFromReport(report, missingKey = false) {
   reproducedCount,
   sanitizeCommentText,
   shortHash,
+  verdictAlert,
   verdictGlyph,
   verdictLead
 });
