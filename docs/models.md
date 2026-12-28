@@ -12,10 +12,10 @@ silently.
 
 | Lane | Config field | Default slug | Verified alternates | Tier |
 | --- | --- | --- | --- | --- |
-| Code review (realtime) | `code_model` | `deepseek/deepseek-v4-flash` | `deepseek/deepseek-v4.1-flash` (set `review.requestTimeoutMs`), `google/gemini-2.5-flash`, `meta-llama/llama-3.3-70b-instruct` | cheap |
+| Code review (realtime) | `code_model` | `deepseek/deepseek-v4-flash` | `deepseek/deepseek-v4.1-flash` (set `review.requestTimeoutMs`), `meta-llama/llama-3.3-70b-instruct` | cheap |
 | Code review (batch) | `review.batchModel` | `deepseek/deepseek-v4.1-flash:batch` | `z-ai/glm-5.3:batch` | cheap |
-| Vision ground/replay | `model` | `google/gemini-2.5-flash-lite` | `google/gemini-2.5-flash` | cheap–mid |
-| Escalation (heal) | `escalation_model` | `moonshotai/kimi-k2.5` | `anthropic/claude-sonnet-4` | mid–premium |
+| Vision ground/replay | `model` | `google/gemini-2.5-flash-lite` | `google/gemini-3.5-flash` | cheap–mid |
+| Escalation (heal) | `escalation_model` | `moonshotai/kimi-k2.5` | `anthropic/claude-sonnet-4.6` | mid–premium |
 | Adjudication (confidence model) | `decisionModel` | `typesafe/jev-1.13-20260917` | none: pinned, because aliases like `~typesafe/jev-latest` drift | fixed |
 | Grounding retry | `grounding_model` | — unset | `google/gemini-2.5-flash-lite` | cheap |
 
