@@ -51,7 +51,7 @@ A dataset commit field describing branch state at capture time rather than the r
 ## Usefulness scoreboard
 
 ### Usefulness scoreboard
-A saved result from replaying a fixed corpus and judging every finding real or false with the frontier judge, reported beside labeled recall, clean-corpus silence, real findings per PR, and cost per real finding. Two results compare only when their basis (corpus, judge model, rubric version, Argus version) matches.
+A saved result from replaying a fixed corpus and judging every finding real or false with the frontier judge, reported beside labeled recall, clean-corpus silence, real findings per PR, and cost per real finding. Two results compare only when their basis (corpus entry names, judge model, rubric version, real-finding cutoff) matches. Argus version is recorded as provenance, not a comparison prerequisite.
 
 ### Real finding
 A finding a judge rules a genuine defect or risk worth raising, as opposed to noise, a speculative concern, or an already-handled case. The usefulness scoreboard's primary numerator.
