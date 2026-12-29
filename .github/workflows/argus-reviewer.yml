@@ -51,7 +51,7 @@ jobs:
           # v0.5.0 — nit fold, deterministic rules, sanitizer, hardened eval
           # corpus. Re-anchor to the next tag when one is cut; must match the
           # action pin below.
-          ref: 27887be6438ad284566073835939210edc4cdeb8
+          ref: a3beb8788cd8c5fe70f6154aba80287bfbd93d03
           path: trusted-argus
           persist-credentials: false
       - name: Install trusted CLI dependencies
