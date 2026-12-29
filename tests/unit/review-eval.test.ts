@@ -1,7 +1,7 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
@@ -9,11 +9,17 @@ import { describe, expect, it } from 'vitest'
 import {
   basisNotice,
   compareLines,
+  diffBuilder,
+  git,
+  judgeFn,
   metricsFromReport,
+  reportReader,
   reviewedDiff,
   scoreWorkflow,
   scoreboardPath,
 } from '../../scripts/review-eval.mjs'
+
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 
 const report = {
   ok: true,
@@ -331,14 +337,45 @@ describe('scoreWorkflow', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  it('refuses to write a scoreboard when no entry ran', async () => {
+    const { dir, outPath } = makeOut()
+    const allStalled = {
+      tag: 't1',
+      cli: 'abc123',
+      corpora: 'scripts/eval-corpus.aacr.json',
+      results: [
+        { name: 'e1', exitCode: 2, stalled: true, metrics: { findings: 0 } },
+        { name: 'e2', exitCode: 2, stalled: true, metrics: { findings: 0 } },
+        { name: 'e3', exitCode: 1, stalled: false, skipped: true, metrics: { findings: 0 } },
+      ],
+    }
+    await expect(
+      scoreWorkflow({
+        summary: allStalled,
+        corpus,
+        rubric: 'RUBRIC',
+        judgeModel: 'm',
+        judge: async () => {
+          throw new Error('judge must not be called')
+        },
+        readReport: (r: { name: string }) => reports[r.name],
+        buildDiff: () => diff,
+        outPath,
+      }),
+    ).rejects.toThrow(/no corpus entries ran/)
+    expect(existsSync(outPath)).toBe(false)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
   it('scoreboardPath places the result beside the run file', () => {
     expect(scoreboardPath('my-tag')).toMatch(/docs\/audits\/eval\/my-tag\.scoreboard\.json$/)
   })
 })
 
 describe('score command', () => {
+  const script = fileURLToPath(new URL('../../scripts/review-eval.mjs', import.meta.url))
+
   it('exits 2 with a clear message when OPENROUTER_API_KEY is missing', () => {
-    const script = fileURLToPath(new URL('../../scripts/review-eval.mjs', import.meta.url))
     const r = spawnSync(
       process.execPath,
       [script, 'score', '--corpus', 'scripts/eval-corpus.test-sibling.json', '--tag', 'nokey'],
@@ -346,12 +383,70 @@ describe('score command', () => {
     )
     expect(r.status).toBe(2)
     expect(r.stderr).toContain('OPENROUTER_API_KEY')
-    expect(r.stderr).not.toContain('wrote')
+    expect(r.stdout).not.toContain('wrote')
+    expect(existsSync(scoreboardPath('nokey'))).toBe(false)
+  })
+
+  it('exits 1 with score failed and writes no scoreboard when no entry ran', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'argus-score-cli-'))
+    const corpusPath = join(dir, 'empty.json')
+    writeFileSync(corpusPath, '[]')
+    const tag = `argus-review-fail-${process.pid}`
+    const runFile = join(REPO_ROOT, 'docs', 'audits', 'eval', `${tag}.json`)
+    try {
+      const r = spawnSync(process.execPath, [script, 'score', '--corpus', corpusPath, '--tag', tag], {
+        env: { ...process.env, OPENROUTER_API_KEY: 'test-key' },
+        encoding: 'utf8',
+      })
+      expect(r.status).toBe(1)
+      expect(r.stderr).toContain('score failed')
+      expect(r.stderr).toContain('no corpus entries ran')
+      expect(existsSync(scoreboardPath(tag))).toBe(false)
+    } finally {
+      rmSync(runFile, { force: true })
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('score adapters', () => {
+  it('reportReader resolves reportPath against the given root', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'argus-reader-'))
+    writeFileSync(join(dir, 'r.json'), JSON.stringify({ ok: true, findings: [] }))
+    try {
+      expect(reportReader(dir)({ reportPath: 'r.json' })).toEqual({ ok: true, findings: [] })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('judgeFn passes the api key through to the judge request', async () => {
+    let auth: string | undefined
+    const fetchImpl = async (_url: string, init: { headers: Record<string, string> }) => {
+      auth = init.headers.authorization
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: JSON.stringify({ findings: [{ id: 'f1', score: 4, tags: [], reason: 'ok' }] }) } }],
+          usage: { prompt_tokens: 3, completion_tokens: 1, cost: 0.01 },
+        }),
+        text: async () => '',
+      }
+    }
+    const judge = judgeFn('secret-key')
+    const res = await judge(
+      [{ id: 'f1', item: 'e1', severity: 'bug', file: 'src/a.ts', line: 1, message: 'm', diff: 'd' }],
+      { rubric: 'R', model: 'm', fetchImpl },
+    )
+    expect(auth).toBe('Bearer secret-key')
+    expect(res.findings).toHaveLength(1)
+    expect(res.usage.costUsd).toBeCloseTo(0.01)
   })
 })
 
 describe('reviewedDiff', () => {
-  const run = (cwd: string, args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim()
+  const run = git
   const initRepo = () => {
     const dir = mkdtempSync(join(tmpdir(), 'argus-diff-test-'))
     run(dir, ['init', '-q', '-b', 'main'])
@@ -391,6 +486,28 @@ describe('reviewedDiff', () => {
     expect(diff).toContain('f.txt')
     expect(diff).toContain('-two')
     rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('pins a/ b/ prefixes even when diff.noprefix and diff.mnemonicprefix are set', () => {
+    const { dir, feat, main } = initRepo()
+    run(dir, ['config', 'diff.noprefix', 'true'])
+    run(dir, ['config', 'diff.mnemonicprefix', 'true'])
+    const diff = reviewedDiff(dir, { name: 'e', base: feat, head: main }, { diffRange: { baseSha: feat, headSha: main } })
+    expect(diff).toContain('diff --git a/f.txt b/f.txt')
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('diffBuilder reads the diff from the entry repo in the cache dir', () => {
+    const { dir, feat, main } = initRepo()
+    const cache = mkdtempSync(join(tmpdir(), 'argus-diff-cache-'))
+    const entry = { name: 'e', base: feat, head: main, repo: relative(REPO_ROOT, dir) }
+    try {
+      const diff = diffBuilder(cache)(entry, { diffRange: { baseSha: feat, headSha: main } })
+      expect(diff).toContain('g.txt')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(cache, { recursive: true, force: true })
+    }
   })
 })
 

@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-export const RUBRIC_PATH = join(ROOT, 'evals/review-quality/JUDGE_RUBRIC.md')
+const RUBRIC_PATH = join(ROOT, 'evals/review-quality/JUDGE_RUBRIC.md')
 
 export const JUDGE_PROMPT =
   'Score each finding below. Judge ONLY against the supplied diff - ' +
@@ -113,6 +113,13 @@ ${f.diff}
 export async function judgeBatchChecked(batch, opts) {
   const want = new Set(batch.map((f) => f.id))
   let lastErr
+  // Every attempt is billed, including a retried one, so usage accumulates
+  // across the loop instead of returning only the last response's numbers.
+  let promptTokens = 0
+  let completionTokens = 0
+  let costUsd = 0
+  let costUnknown = false
+  const unknownIds = []
   for (let attempt = 0; attempt < 2; attempt++) {
     let r
     try {
@@ -121,18 +128,22 @@ export async function judgeBatchChecked(batch, opts) {
       lastErr = e
       continue
     }
+    promptTokens += r.usage?.promptTokens ?? 0
+    completionTokens += r.usage?.completionTokens ?? 0
+    const cost = r.usage?.costUsd
+    if (typeof cost === 'number' && Number.isFinite(cost)) costUsd += cost
+    else costUnknown = true
     const seen = new Set()
-    const unknown = []
     for (const jf of r.findings) {
       if (want.has(jf.id)) seen.add(jf.id)
-      else unknown.push(jf.id)
+      else if (!unknownIds.includes(jf.id)) unknownIds.push(jf.id)
     }
     const missing = [...want].filter((id) => !seen.has(id))
     if (missing.length === 0) {
       return {
         findings: r.findings.filter((jf) => want.has(jf.id)),
-        usage: r.usage,
-        unknownIds: unknown,
+        usage: { promptTokens, completionTokens, costUsd: costUnknown ? null : costUsd },
+        unknownIds,
       }
     }
     lastErr = new Error(`judge batch incomplete: missing ${missing.join(',')}`)

@@ -146,7 +146,7 @@ describe('judgeBatch', () => {
 })
 
 describe('judgeBatchChecked', () => {
-  it('retries once when an id is missing and succeeds on the second response', async () => {
+  it('retries once when an id is missing and sums usage from both billed attempts', async () => {
     let n = 0
     const fn = async () => {
       n++
@@ -159,16 +159,47 @@ describe('judgeBatchChecked', () => {
                 { id: 'f2', score: 1, tags: [], reason: '' },
               ],
             }
+      // The first response is billed too, so its usage must reach the caller.
+      const usage = n === 1 ? { prompt_tokens: 5, completion_tokens: 2, cost: 0.01 } : { prompt_tokens: 7, completion_tokens: 3, cost: 0.02 }
       return {
         ok: true,
         status: 200,
-        json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }], usage: {} }),
+        json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }], usage }),
         text: async () => '',
       }
     }
     const r = await judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: fn })
     expect(n).toBe(2)
     expect(r.findings).toHaveLength(2)
+    expect(r.usage.promptTokens).toBe(12)
+    expect(r.usage.completionTokens).toBe(5)
+    expect(r.usage.costUsd).toBeCloseTo(0.03)
+  })
+
+  it('keeps costUsd null when any billed attempt omitted cost', async () => {
+    let n = 0
+    const fn = async () => {
+      n++
+      const content =
+        n === 1
+          ? { findings: [{ id: 'f1', score: 3, tags: [], reason: '' }] }
+          : {
+              findings: [
+                { id: 'f1', score: 3, tags: [], reason: '' },
+                { id: 'f2', score: 1, tags: [], reason: '' },
+              ],
+            }
+      const usage = n === 1 ? { prompt_tokens: 5, completion_tokens: 2 } : { prompt_tokens: 7, completion_tokens: 3, cost: 0.02 }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }], usage }),
+        text: async () => '',
+      }
+    }
+    const r = await judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: fn })
+    expect(r.usage.costUsd).toBeNull()
+    expect(r.usage.promptTokens).toBe(12)
   })
 
   it('throws after a second incomplete response', async () => {

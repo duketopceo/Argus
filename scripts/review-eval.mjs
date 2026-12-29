@@ -168,10 +168,17 @@ export function reviewedDiff(repo, entry, report) {
   const baseSha = report?.diffRange?.baseSha || mergeBase(repo, entry.base, entry.head)
   const headSha = report?.diffRange?.headSha || entry.head
   if (!baseSha) throw new Error(`${entry.name}: no base sha for diff`)
-  return execFileSync('git', ['-C', repo, 'diff', baseSha, headSha], {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  })
+  // Pin the diff format: fileDiff matches `diff --git a/<file> b/<file>`,
+  // which operator configs (diff.noprefix, diff.mnemonicprefix,
+  // diff.external) otherwise change or replace.
+  return execFileSync(
+    'git',
+    ['-C', repo, 'diff', '--no-ext-diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', baseSha, headSha],
+    {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  )
 }
 
 function findingsOf(report) {
@@ -179,7 +186,7 @@ function findingsOf(report) {
 }
 
 // assembleScoreboard: pure orchestration over injected judge/readers.
-export async function assembleScoreboard({
+async function assembleScoreboard({
   summary,
   corpus,
   rubric,
@@ -241,6 +248,9 @@ export async function assembleScoreboard({
       }),
     )
   }
+  if (!entries.some((e) => e.health === 'ran')) {
+    throw new Error('no corpus entries ran; refusing to write a scoreboard')
+  }
   const basis = buildBasis({
     corpora: summary.corpora,
     entries: corpus.map((e) => e.name),
@@ -285,7 +295,7 @@ function printScoreboard(board) {
   const a = board.aggregate
   console.log(
     `\naggregate: judged=${a.judged} real=${a.real} precision=${pct(a.precision)} ` +
-      `real/PR=${pct(a.realFindingsPerPr)} review=${usd(a.reviewSpendUsd)} ` +
+      `real/PR=${num(a.realFindingsPerPr, 2)} review=${usd(a.reviewSpendUsd)} ` +
       `judge=${usd(a.judgeSpendUsd)} $/real=${usd(a.costPerRealFinding)}`,
   )
   console.log(
@@ -295,16 +305,26 @@ function printScoreboard(board) {
   )
 }
 
+// score() adapters, extracted so each production wiring is unit-testable.
+export function reportReader(root) {
+  return (r) => JSON.parse(readFileSync(resolve(root, r.reportPath), 'utf8'))
+}
+
+export function diffBuilder(cacheDir) {
+  return (entry, report) => reviewedDiff(resolveRepo(entry, cacheDir), entry, report)
+}
+
+export function judgeFn(apiKey) {
+  return (batch, opts) => judgeBatchChecked(batch, { ...opts, apiKey })
+}
+
 async function score(corpusArg, tag, cacheArg, judgeModelArg) {
   const apiKey = process.env.OPENROUTER_API_KEY
   if (!apiKey) {
     console.error('score requires OPENROUTER_API_KEY for judge calls')
     process.exit(2)
   }
-  if (!existsSync(CLI)) {
-    console.error('dist/cli.js missing - run npm run build first')
-    process.exit(2)
-  }
+  requireCli()
   const corpusPath = resolve(corpusArg)
   const cacheDir = cacheArg ?? join(tmpdir(), 'argus-eval-repos')
   const corpus = JSON.parse(readFileSync(corpusPath, 'utf8'))
@@ -318,9 +338,9 @@ async function score(corpusArg, tag, cacheArg, judgeModelArg) {
       corpus,
       rubric,
       judgeModel,
-      judge: (batch, opts) => judgeBatchChecked(batch, { ...opts, apiKey }),
-      readReport: (r) => JSON.parse(readFileSync(resolve(REPO_ROOT, r.reportPath), 'utf8')),
-      buildDiff: (entry, report) => reviewedDiff(resolveRepo(entry, cacheDir), entry, report),
+      judge: judgeFn(apiKey),
+      readReport: reportReader(REPO_ROOT),
+      buildDiff: diffBuilder(cacheDir),
     })
   } catch (e) {
     console.error(`score failed: ${e?.message ?? e}`)
@@ -425,11 +445,15 @@ export function resolveRepo(entry, cacheDir) {
   return dest
 }
 
-async function run(corpusPath, tag, cacheDir) {
+function requireCli() {
   if (!existsSync(CLI)) {
     console.error('dist/cli.js missing - run npm run build first')
     process.exit(2)
   }
+}
+
+async function run(corpusPath, tag, cacheDir) {
+  requireCli()
   const corpus = JSON.parse(readFileSync(corpusPath, 'utf8'))
   const outDir = join(REPO_ROOT, 'docs', 'audits', 'eval')
   const keptDir = join(outDir, 'reports')
@@ -560,12 +584,12 @@ async function run(corpusPath, tag, cacheDir) {
   return { tag: summary.tag, cli: summary.cli, results }
 }
 
-// One health classifier for every table: a hard stall (nonzero exit,
-// missing report) or a clean-exit skip (code-review's skip paths — no
-// diff, all files excluded) both mean the entry reviewed nothing; 'yes'
-// vs 'skipped' distinguishes the two.
-const health = (r) =>
-  r.stalled === true || r.exitCode !== 0 ? 'yes' : r.metrics?.skipped ? 'skipped' : 'no'
+// Legacy table vocabulary over the one shared classifier in the scoring
+// module: a hard stall (nonzero exit, missing report) or a clean-exit skip
+// (code-review's skip paths — no diff, all files excluded) both mean the
+// entry reviewed nothing; 'yes' vs 'skipped' distinguishes the two.
+const HEALTH_BY_CLASS = { ran: 'no', stalled: 'yes', skipped: 'skipped' }
+const health = (r) => HEALTH_BY_CLASS[healthClass(r)]
 
 function printTable(results) {
   console.log('\nentry | findings | comments | nit% | gen-path | precision | recall | drop(od/rev) | blk(fl) | stalled')
@@ -613,7 +637,6 @@ export function basisNotice(a, b, names = { a: 'a', b: 'b' }) {
   )
 }
 
-const HEALTH_BY_CLASS = { ran: 'no', stalled: 'yes', skipped: 'skipped' }
 const rowHealth = (r) =>
   typeof r?.health === 'string' && r.health in HEALTH_BY_CLASS
     ? HEALTH_BY_CLASS[r.health]
@@ -661,7 +684,7 @@ export function compareLines(aFile, bFile, names) {
     if (judgedMode) {
       line +=
         ` | ${delta(prev.precision, r.precision, 2)}` +
-        ` | ${typeof prev.real === 'number' && typeof r.real === 'number' ? signed(r.real - prev.real, 0) : '-'}` +
+        ` | ${delta(prev.real, r.real, 0)}` +
         ` | ${delta(prev.reviewSpendUsd, r.reviewSpendUsd, 4)}` +
         ` | ${delta(prev.judgeSpendUsd, r.judgeSpendUsd, 4)}` +
         ` | ${delta(prev.costPerRealFinding, r.costPerRealFinding, 4)}`
