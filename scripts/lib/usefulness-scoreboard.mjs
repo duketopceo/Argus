@@ -8,21 +8,26 @@ export const REAL_MIN_SCORE = 3
 
 // Keys that change what the numbers mean. Provenance-only fields (date,
 // argusVersion, corpora path, reviewModels) never block comparison.
-export const COMPARABILITY_KEYS = ['judgeModel', 'rubricVersion', 'entries', 'realMinScore']
+const COMPARABILITY_KEYS = ['judgeModel', 'rubricVersion', 'entries', 'realMinScore']
 
 export function healthClass(r) {
-  if (r?.stalled === true || (r.exitCode !== undefined && r.exitCode !== 0)) return 'stalled'
+  if (r?.stalled === true || r.exitCode !== 0) return 'stalled'
   return r?.metrics?.skipped ? 'skipped' : 'ran'
 }
 
-export function judgedFindingRecord(finding, verdict, ptype) {
+const costPerReal = (real, reviewSpendUsd, judgeSpendUsd) =>
+  real > 0 && reviewSpendUsd !== null && judgeSpendUsd !== null
+    ? (reviewSpendUsd + judgeSpendUsd) / real
+    : null
+
+export function judgedFindingRecord(finding, verdict, pathType) {
   const score = typeof verdict?.score === 'number' ? verdict.score : null
   return {
     file: finding.file,
     line: finding.line ?? null,
     severity: finding.severity ?? null,
     category: finding.category ?? null,
-    pathType: ptype,
+    pathType,
     score,
     tags: verdict?.tags ?? [],
     real: score !== null && score >= REAL_MIN_SCORE,
@@ -46,10 +51,7 @@ export function entryRecord({
       ? visionCostUsd
       : null
   const judgeSpend = health === 'ran' && typeof judgeSpendUsd === 'number' ? judgeSpendUsd : null
-  const costPerRealFinding =
-    real > 0 && reviewSpendUsd !== null && judgeSpend !== null
-      ? (reviewSpendUsd + judgeSpend) / real
-      : null
+  const costPerRealFinding = costPerReal(real, reviewSpendUsd, judgeSpend)
   return {
     name,
     health,
@@ -104,10 +106,7 @@ export function aggregateScoreboard(entries) {
     byTag: bucketize(findings, (f) => f.tags ?? []),
     reviewSpendUsd,
     judgeSpendUsd,
-    costPerRealFinding:
-      real > 0 && reviewSpendUsd !== null && judgeSpendUsd !== null
-        ? (reviewSpendUsd + judgeSpendUsd) / real
-        : null,
+    costPerRealFinding: costPerReal(real, reviewSpendUsd, judgeSpendUsd),
     unknownSpendEntries,
     ranEntries: ran.length,
     stalledEntries: entries.filter((e) => e.health === 'stalled').length,
