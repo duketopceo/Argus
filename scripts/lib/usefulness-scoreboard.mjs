@@ -69,7 +69,7 @@ export function entryRecord({
 const bucketize = (findings, keyOf) => {
   const out = {}
   for (const f of findings) {
-    for (const key of keyOf(f)) {
+    for (const key of new Set(keyOf(f))) {
       if (key === null || key === undefined) continue
       out[key] ??= { judged: 0, real: 0 }
       out[key].judged++

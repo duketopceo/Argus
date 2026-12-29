@@ -179,6 +179,13 @@ describe('aggregateScoreboard', () => {
     expect(agg.byTag.security_real).toEqual({ judged: 1, real: 0, precision: 0 })
   })
 
+  it('counts a repeated tag once per finding', () => {
+    const dup = aggregateScoreboard([
+      ranRecord({ judged: [record({ tags: ['real', 'real'] })] }),
+    ])
+    expect(dup.byTag.real).toEqual({ judged: 1, real: 1, precision: 1 })
+  })
+
   it('reports spends, cost per real finding, and counts', () => {
     expect(agg.reviewSpendUsd).toBeCloseTo(1.75)
     expect(agg.judgeSpendUsd).toBeCloseTo(1.0)

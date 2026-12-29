@@ -67,6 +67,22 @@ describe('fileDiff', () => {
     expect(fileDiff(renamed, 'src/new.ts')).toContain('+b')
   })
 
+  it('matches destination paths on the header, not hunk content', () => {
+    const decoy = [
+      'diff --git a/a.txt b/a.txt',
+      '@@ -1 +1 @@',
+      '-old',
+      '+a hunk line mentioning  b/src/new.ts',
+      'diff --git a/old.ts b/src/new.ts',
+      '@@ -1 +1 @@',
+      '-a',
+      '+real change',
+    ].join('\n')
+    const hit = fileDiff(decoy, 'src/new.ts')
+    expect(hit).toContain('+real change')
+    expect(hit).not.toContain('a.txt')
+  })
+
   it('returns the placeholder when the file is absent', () => {
     expect(fileDiff(diff, 'src/missing.ts')).toBe('(file diff not found)')
   })
@@ -143,6 +159,21 @@ describe('judgeBatch', () => {
       /non-JSON/,
     )
   })
+
+  it('carries billed usage on the non-JSON error', async () => {
+    const fn = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: 'not json' } }],
+        usage: { prompt_tokens: 3, completion_tokens: 4, cost: 0.01 },
+      }),
+      text: async () => '',
+    })
+    await expect(
+      judgeBatch(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: fn }),
+    ).rejects.toMatchObject({ usage: { promptTokens: 3, completionTokens: 4, costUsd: 0.01 } })
+  })
 })
 
 describe('judgeBatchChecked', () => {
@@ -215,6 +246,197 @@ describe('judgeBatchChecked', () => {
     await expect(
       judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: fn }),
     ).rejects.toThrow(/incomplete/)
+  })
+
+  it('sums usage when a malformed response is retried', async () => {
+    let n = 0
+    const fn = async () => {
+      n++
+      if (n === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{ message: { content: 'not json' } }],
+            usage: { prompt_tokens: 5, completion_tokens: 2, cost: 0.01 },
+          }),
+          text: async () => '',
+        }
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  findings: [
+                    { id: 'f1', score: 3, tags: [], reason: '' },
+                    { id: 'f2', score: 1, tags: [], reason: '' },
+                  ],
+                }),
+              },
+            },
+          ],
+          usage: { prompt_tokens: 7, completion_tokens: 3, cost: 0.02 },
+        }),
+        text: async () => '',
+      }
+    }
+    const r = await judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: fn })
+    expect(n).toBe(2)
+    expect(r.usage.promptTokens).toBe(12)
+    expect(r.usage.completionTokens).toBe(5)
+    expect(r.usage.costUsd).toBeCloseTo(0.03)
+  })
+
+  it('keeps costUsd null when a retried malformed response omitted cost', async () => {
+    let n = 0
+    const fn = async () => {
+      n++
+      if (n === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{ message: { content: 'not json' } }],
+            usage: { prompt_tokens: 5, completion_tokens: 2 },
+          }),
+          text: async () => '',
+        }
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  findings: [
+                    { id: 'f1', score: 3, tags: [], reason: '' },
+                    { id: 'f2', score: 1, tags: [], reason: '' },
+                  ],
+                }),
+              },
+            },
+          ],
+          usage: { prompt_tokens: 7, completion_tokens: 3, cost: 0.02 },
+        }),
+        text: async () => '',
+      }
+    }
+    const r = await judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: fn })
+    expect(r.usage.costUsd).toBeNull()
+    expect(r.usage.promptTokens).toBe(12)
+  })
+
+  it('retries duplicate verdict ids and sums usage from both attempts', async () => {
+    let n = 0
+    const fn = async () => {
+      n++
+      const findings =
+        n === 1
+          ? [
+              { id: 'f1', score: 4, tags: [], reason: '' },
+              { id: 'f1', score: 2, tags: [], reason: '' },
+              { id: 'f2', score: 1, tags: [], reason: '' },
+            ]
+          : [
+              { id: 'f1', score: 4, tags: [], reason: '' },
+              { id: 'f2', score: 1, tags: [], reason: '' },
+            ]
+      const usage = n === 1 ? { prompt_tokens: 5, completion_tokens: 2, cost: 0.01 } : { prompt_tokens: 7, completion_tokens: 3, cost: 0.02 }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: JSON.stringify({ findings }) } }], usage }),
+        text: async () => '',
+      }
+    }
+    const r = await judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: fn })
+    expect(n).toBe(2)
+    expect(r.findings).toHaveLength(2)
+    expect(r.findings.find((f: { id: string }) => f.id === 'f1').score).toBe(4)
+    expect(r.usage.costUsd).toBeCloseTo(0.03)
+  })
+
+  it('fails when duplicate verdict ids remain after retry', async () => {
+    const fn = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                findings: [
+                  { id: 'f1', score: 4, tags: [], reason: '' },
+                  { id: 'f1', score: 2, tags: [], reason: '' },
+                  { id: 'f2', score: 1, tags: [], reason: '' },
+                ],
+              }),
+            },
+          },
+        ],
+        usage: {},
+      }),
+      text: async () => '',
+    })
+    await expect(
+      judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: fn }),
+    ).rejects.toThrow(/duplicate id/)
+  })
+
+  it('retries missing or non-numeric scores, then rejects out-of-range scores', async () => {
+    let n = 0
+    const fn = async () => {
+      n++
+      const findings =
+        n === 1
+          ? [
+              { id: 'f1', tags: [], reason: '' },
+              { id: 'f2', score: 1, tags: [], reason: '' },
+            ]
+          : [
+              { id: 'f1', score: 4, tags: [], reason: '' },
+              { id: 'f2', score: 1, tags: [], reason: '' },
+            ]
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: JSON.stringify({ findings }) } }], usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0.01 } }),
+        text: async () => '',
+      }
+    }
+    const r = await judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: fn })
+    expect(n).toBe(2)
+    expect(r.findings.find((f: { id: string }) => f.id === 'f1').score).toBe(4)
+
+    const bad = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                findings: [
+                  { id: 'f1', score: 99, tags: [], reason: '' },
+                  { id: 'f2', score: 1, tags: [], reason: '' },
+                ],
+              }),
+            },
+          },
+        ],
+        usage: {},
+      }),
+      text: async () => '',
+    })
+    await expect(
+      judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: bad }),
+    ).rejects.toThrow(/invalid score for f1/)
   })
 
   it('drops unknown ids and reports the count', async () => {

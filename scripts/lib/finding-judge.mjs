@@ -30,13 +30,24 @@ export function rubricVersion(rubricText) {
   return createHash('sha256').update(`${JUDGE_PROMPT}\n${rubricText}`).digest('hex').slice(0, 12)
 }
 
+const headerLine = (section) => {
+  const nl = section.indexOf('\n')
+  return nl === -1 ? section : section.slice(0, nl)
+}
+
 export function fileDiff(diff, file) {
   // Extract the `diff --git` section for one file from a unified diff.
   const sections = diff.split(/(?=^diff --git )/m)
-  const hit = sections.find((s) => s.startsWith(`diff --git a/${file} b/${file}`))
+  const hit = sections.find(
+    (s) => headerLine(s) === `diff --git a/${file} b/${file}`,
+  )
   if (hit) return hit.slice(0, 12000)
-  // Fallback: loose match on the b-side path
-  const loose = sections.find((s) => s.includes(` b/${file}`))
+  // Fallback for renames: match the exact destination path on the header
+  // line only, never hunk content that happens to contain ` b/<file>`.
+  const loose = sections.find((s) => {
+    const header = headerLine(s)
+    return header.endsWith(` b/${file}`) || header.endsWith(` "b/${file}"`)
+  })
   return loose ? loose.slice(0, 12000) : '(file diff not found)'
 }
 
@@ -80,13 +91,28 @@ ${f.diff}
     }),
   })
   if (!res.ok) throw new Error(`judge call failed: ${res.status} ${(await res.text()).slice(0, 200)}`)
-  const data = await res.json()
+  let data
+  try {
+    data = await res.json()
+  } catch {
+    const err = new Error('judge returned an unreadable response body')
+    err.usage = { promptTokens: 0, completionTokens: 0, costUsd: null }
+    throw err
+  }
   const usage = data.usage ?? {}
+  const usageSummary = {
+    promptTokens: usage.prompt_tokens ?? 0,
+    completionTokens: usage.completion_tokens ?? 0,
+    costUsd: costOrNull(usage.cost),
+  }
   let parsed
   try {
     parsed = JSON.parse(data.choices[0].message.content)
   } catch {
-    throw new Error('judge returned non-JSON content')
+    // Usage is billed even when the content fails to parse.
+    const err = new Error('judge returned non-JSON content')
+    err.usage = usageSummary
+    throw err
   }
   const verdicts = (parsed.findings ?? []).map((jf) => ({
     id: jf.id,
@@ -96,11 +122,7 @@ ${f.diff}
   }))
   return {
     findings: verdicts,
-    usage: {
-      promptTokens: usage.prompt_tokens ?? 0,
-      completionTokens: usage.completion_tokens ?? 0,
-      costUsd: costOrNull(usage.cost),
-    },
+    usage: usageSummary,
   }
 }
 
@@ -110,6 +132,9 @@ ${f.diff}
  * score with no source finding. Retry once on missing ids; fail the run
  * if still incomplete. Extra ids are dropped and counted, never scored.
  */
+const validScore = (score) =>
+  typeof score === 'number' && Number.isFinite(score) && score >= 1 && score <= 5
+
 export async function judgeBatchChecked(batch, opts) {
   const want = new Set(batch.map((f) => f.id))
   let lastErr
@@ -120,33 +145,52 @@ export async function judgeBatchChecked(batch, opts) {
   let costUsd = 0
   let costUnknown = false
   const unknownIds = []
+  const addUsage = (u) => {
+    if (!u) return
+    promptTokens += u.promptTokens ?? 0
+    completionTokens += u.completionTokens ?? 0
+    const cost = u.costUsd
+    if (typeof cost === 'number' && Number.isFinite(cost)) costUsd += cost
+    else costUnknown = true
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
     let r
     try {
       r = await judgeBatch(batch, opts)
     } catch (e) {
       lastErr = e
+      // A response that arrived and was billed still carries usage on error.
+      addUsage(e?.usage)
       continue
     }
-    promptTokens += r.usage?.promptTokens ?? 0
-    completionTokens += r.usage?.completionTokens ?? 0
-    const cost = r.usage?.costUsd
-    if (typeof cost === 'number' && Number.isFinite(cost)) costUsd += cost
-    else costUnknown = true
-    const seen = new Set()
+    addUsage(r.usage)
+    const counts = new Map()
+    let duplicateId = null
     for (const jf of r.findings) {
-      if (want.has(jf.id)) seen.add(jf.id)
-      else if (!unknownIds.includes(jf.id)) unknownIds.push(jf.id)
+      if (want.has(jf.id)) {
+        counts.set(jf.id, (counts.get(jf.id) ?? 0) + 1)
+        if (counts.get(jf.id) > 1) duplicateId = jf.id
+      } else if (!unknownIds.includes(jf.id)) unknownIds.push(jf.id)
     }
-    const missing = [...want].filter((id) => !seen.has(id))
-    if (missing.length === 0) {
-      return {
-        findings: r.findings.filter((jf) => want.has(jf.id)),
-        usage: { promptTokens, completionTokens, costUsd: costUnknown ? null : costUsd },
-        unknownIds,
-      }
+    if (duplicateId) {
+      lastErr = new Error(`judge batch duplicate id: ${duplicateId}`)
+      continue
     }
-    lastErr = new Error(`judge batch incomplete: missing ${missing.join(',')}`)
+    const missing = [...want].filter((id) => !counts.has(id))
+    if (missing.length > 0) {
+      lastErr = new Error(`judge batch incomplete: missing ${missing.join(',')}`)
+      continue
+    }
+    const badScore = r.findings.find((jf) => want.has(jf.id) && !validScore(jf.score))
+    if (badScore) {
+      lastErr = new Error(`judge batch invalid score for ${badScore.id}: ${JSON.stringify(badScore.score)}`)
+      continue
+    }
+    return {
+      findings: r.findings.filter((jf) => want.has(jf.id)),
+      usage: { promptTokens, completionTokens, costUsd: costUnknown ? null : costUsd },
+      unknownIds,
+    }
   }
   throw lastErr
 }

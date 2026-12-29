@@ -173,7 +173,19 @@ export function reviewedDiff(repo, entry, report) {
   // diff.external) otherwise change or replace.
   return execFileSync(
     'git',
-    ['-C', repo, 'diff', '--no-ext-diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', baseSha, headSha],
+    [
+      '-C',
+      repo,
+      '-c',
+      'core.quotePath=false',
+      'diff',
+      '--no-ext-diff',
+      '--no-color',
+      '--src-prefix=a/',
+      '--dst-prefix=b/',
+      baseSha,
+      headSha,
+    ],
     {
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,

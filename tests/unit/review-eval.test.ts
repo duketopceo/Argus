@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
+import { fileDiff } from '../../scripts/lib/finding-judge.mjs'
 import {
   basisNotice,
   compareLines,
@@ -452,6 +453,7 @@ describe('reviewedDiff', () => {
     run(dir, ['init', '-q', '-b', 'main'])
     run(dir, ['config', 'user.email', 't@example.com'])
     run(dir, ['config', 'user.name', 't'])
+    run(dir, ['config', 'commit.gpgsign', 'false'])
     writeFileSync(join(dir, 'f.txt'), 'one\n')
     run(dir, ['add', '.'])
     run(dir, ['commit', '-q', '-m', 'base'])
@@ -486,6 +488,24 @@ describe('reviewedDiff', () => {
     expect(diff).toContain('f.txt')
     expect(diff).toContain('-two')
     rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('disables core.quotePath so non-ASCII paths stay readable in the diff', () => {
+    const { dir, feat } = initRepo()
+    try {
+      run(dir, ['checkout', '-q', 'feature'])
+      writeFileSync(join(dir, 'café.ts'), 'one\n')
+      run(dir, ['add', '.'])
+      run(dir, ['commit', '-q', '-m', 'add unicode file'])
+      writeFileSync(join(dir, 'café.ts'), 'two\n')
+      run(dir, ['commit', '-q', '-am', 'change unicode file'])
+      const head = run(dir, ['rev-parse', 'HEAD'])
+      const diff = reviewedDiff(dir, { name: 'e', base: feat, head }, {})
+      expect(diff).toContain('diff --git a/café.ts b/café.ts')
+      expect(fileDiff(diff, 'café.ts')).toContain('+two')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('pins a/ b/ prefixes even when diff.noprefix and diff.mnemonicprefix are set', () => {
