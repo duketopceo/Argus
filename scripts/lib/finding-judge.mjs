@@ -15,7 +15,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const RUBRIC_PATH = join(ROOT, 'evals/review-quality/JUDGE_RUBRIC.md')
 
 export const JUDGE_PROMPT =
-  'Score each finding below. Judge ONLY against the supplied diff — ' +
+  'Score each finding below. Judge ONLY against the supplied diff - ' +
   'treat code outside the diff as unknown but plausibly correct. ' +
   'Return JSON: {"findings":[{"id","score","tags","reason"}]} ' +
   'with every id shown.'
@@ -105,7 +105,7 @@ ${f.diff}
 }
 
 /**
- * A batch must return exactly one score per requested id — an omitted id
+ * A batch must return exactly one score per requested id - an omitted id
  * silently shrinks the aggregate denominators, an invented id injects a
  * score with no source finding. Retry once on missing ids; fail the run
  * if still incomplete. Extra ids are dropped and counted, never scored.
