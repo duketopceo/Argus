@@ -40,6 +40,7 @@ import { fileDiff, judgeBatchChecked, loadRubric, rubricVersion } from './lib/fi
 import {
   REAL_MIN_SCORE,
   aggregateScoreboard,
+  basisMismatches,
   buildBasis,
   entryRecord,
   healthClass,
@@ -595,34 +596,103 @@ function printTable(results) {
   }
 }
 
-function compare(aPath, bPath) {
-  const a = JSON.parse(readFileSync(aPath, 'utf8'))
-  const b = JSON.parse(readFileSync(bPath, 'utf8'))
-  const byName = new Map(a.results.map((r) => [r.name, r]))
-  console.log('entry | Δfindings | Δcomments | Δnit% | Δgen-path | Δprecision | Δrecall | Δblk | stalled')
-  for (const r of b.results) {
-    const stalled = health(r)
-    const m0 = byName.get(r.name)?.metrics
+const fmtValue = (v) =>
+  Array.isArray(v) ? v.join(', ') : v === undefined || v === null ? 'missing' : String(v)
+
+// basisNotice: null when the pair is comparable. Legacy pairs (neither
+// carries a basis) compare; exactly one basis or any comparability-key
+// mismatch refuses deltas.
+export function basisNotice(a, b, names = { a: 'a', b: 'b' }) {
+  if (!a && !b) return null
+  if (!a || !b) return [`not comparable: basis missing in ${a ? names.b : names.a}`]
+  const mm = basisMismatches(a, b)
+  if (mm.length === 0) return null
+  return mm.map(
+    ({ key, a: av, b: bv }) =>
+      `not comparable: ${key} differs (a=${fmtValue(av)}, b=${fmtValue(bv)})`,
+  )
+}
+
+const HEALTH_BY_CLASS = { ran: 'no', stalled: 'yes', skipped: 'skipped' }
+const rowHealth = (r) =>
+  typeof r?.health === 'string' && r.health in HEALTH_BY_CLASS
+    ? HEALTH_BY_CLASS[r.health]
+    : health(r)
+
+const signed = (d, digits) => `${d > 0 ? '+' : ''}${d.toFixed(digits)}`
+const delta = (a, b, digits) =>
+  typeof a === 'number' && typeof b === 'number' ? signed(b - a, digits) : '-'
+const num = (v, digits) => (typeof v === 'number' ? v.toFixed(digits) : '-')
+
+// compareLines: pure - returns output lines for the CLI to print.
+export function compareLines(aFile, bFile, names) {
+  const aRows = aFile.results ?? aFile.entries ?? []
+  const bRows = bFile.results ?? bFile.entries ?? []
+  const notice = basisNotice(aFile.basis, bFile.basis, names)
+  if (notice) return notice
+  const judgedMode = Boolean(aFile.basis && bFile.basis)
+  const lines = [
+    'entry | Δfindings | Δcomments | Δnit% | Δgen-path | Δprecision | Δrecall | Δblk | stalled' +
+      (judgedMode ? ' | Δjudged% | Δreal | Δreview$ | Δjudge$ | Δ$/real' : ''),
+  ]
+  const byName = new Map(aRows.map((r) => [r.name, r]))
+  for (const r of bRows) {
+    const prev = byName.get(r.name)
+    const stalled = rowHealth(r)
+    const m0 = prev?.metrics
     const m1 = r.metrics
     if (!m0) {
-      console.log(`${r.name} | new entry`)
+      lines.push(`${r.name} | new entry`)
       continue
     }
     const d = (k) => (m1[k] - m0[k]).toFixed(2)
     const blkDelta =
       m1.blockingFindings !== undefined &&
       m0.blockingFindings !== undefined &&
-      health(byName.get(r.name)) === 'no' &&
+      rowHealth(prev) === 'no' &&
       stalled === 'no'
         ? String(m1.blockingFindings - m0.blockingFindings)
         : '-'
-    console.log(
+    let line =
       `${r.name} | ${m1.findings - m0.findings} | ${m1.comments - m0.comments} | ` +
-        `${d('nitShare')} | ${m1.generatedPathComments - m0.generatedPathComments} | ` +
-        `${m1.precision !== undefined && m0.precision !== undefined ? d('precision') : '-'} | ` +
-        `${m1.recall !== undefined && m0.recall !== undefined ? d('recall') : '-'} | ${blkDelta} | ${stalled}`,
+      `${d('nitShare')} | ${m1.generatedPathComments - m0.generatedPathComments} | ` +
+      `${m1.precision !== undefined && m0.precision !== undefined ? d('precision') : '-'} | ` +
+      `${m1.recall !== undefined && m0.recall !== undefined ? d('recall') : '-'} | ${blkDelta} | ${stalled}`
+    if (judgedMode) {
+      line +=
+        ` | ${delta(prev.precision, r.precision, 2)}` +
+        ` | ${typeof prev.real === 'number' && typeof r.real === 'number' ? signed(r.real - prev.real, 0) : '-'}` +
+        ` | ${delta(prev.reviewSpendUsd, r.reviewSpendUsd, 4)}` +
+        ` | ${delta(prev.judgeSpendUsd, r.judgeSpendUsd, 4)}` +
+        ` | ${delta(prev.costPerRealFinding, r.costPerRealFinding, 4)}`
+    }
+    lines.push(line)
+  }
+  if (judgedMode) {
+    const ag0 = aggregateScoreboard(aRows)
+    const ag1 = aggregateScoreboard(bRows)
+    const aggRow = (label, g) =>
+      `${label} | ${num(g.precision, 2)} | ${num(g.realFindingsPerPr, 2)} | ` +
+      `${num(g.reviewSpendUsd, 4)} | ${num(g.judgeSpendUsd, 4)} | ` +
+      `${num(g.costPerRealFinding, 4)} | ${g.ranEntries} | ${g.stalledEntries}`
+    lines.push('aggregate | precision | real/PR | review $ | judge $ | $/real | ran | stalled')
+    lines.push(aggRow('a', ag0))
+    lines.push(aggRow('b', ag1))
+    lines.push(
+      `Δ | ${delta(ag0.precision, ag1.precision, 2)} | ` +
+        `${delta(ag0.realFindingsPerPr, ag1.realFindingsPerPr, 2)} | ` +
+        `${delta(ag0.reviewSpendUsd, ag1.reviewSpendUsd, 4)} | ` +
+        `${delta(ag0.judgeSpendUsd, ag1.judgeSpendUsd, 4)} | ` +
+        `${delta(ag0.costPerRealFinding, ag1.costPerRealFinding, 4)} | - | -`,
     )
   }
+  return lines
+}
+
+function compare(aPath, bPath) {
+  const a = JSON.parse(readFileSync(aPath, 'utf8'))
+  const b = JSON.parse(readFileSync(bPath, 'utf8'))
+  for (const line of compareLines(a, b, { a: aPath, b: bPath })) console.log(line)
 }
 
 const invokedAsScript =

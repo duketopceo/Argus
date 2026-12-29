@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import {
+  basisNotice,
+  compareLines,
   metricsFromReport,
   reviewedDiff,
   scoreWorkflow,
@@ -389,5 +391,264 @@ describe('reviewedDiff', () => {
     expect(diff).toContain('f.txt')
     expect(diff).toContain('-two')
     rmSync(dir, { recursive: true, force: true })
+  })
+})
+
+
+describe('compareLines basis checks', () => {
+  const baseBasis = {
+    corpora: 'scripts/eval-corpus.aacr.json',
+    entries: ['e1', 'e2'],
+    judgeModel: 'anthropic/claude-opus-5.6',
+    rubricVersion: 'abc123def456',
+    argusVersion: 'aaa111',
+    reviewModels: ['m1'],
+    realMinScore: 3,
+    date: '2026-12-28T00:00:00.000Z',
+  }
+  const entry = (name: string, o: Record<string, unknown> = {}) => ({
+    name,
+    health: 'ran',
+    metrics: {
+      findings: 2,
+      comments: 2,
+      nitShare: 0.5,
+      generatedPathComments: 0,
+      precision: 0.5,
+    },
+    judged: 2,
+    real: 1,
+    precision: 0.5,
+    reviewSpendUsd: 0.3,
+    judgeSpendUsd: 0.02,
+    costPerRealFinding: 0.32,
+    findings: [],
+    ...o,
+  })
+  const scoreboard = (basis = {}, entries?: unknown[]) => ({
+    schemaVersion: 1,
+    kind: 'usefulness-scoreboard',
+    tag: 't1',
+    basis: { ...baseBasis, ...basis },
+    entries: entries ?? [entry('e1'), entry('e2')],
+    aggregate: {},
+  })
+  const legacy = () => ({
+    schemaVersion: 1,
+    tag: 'old',
+    results: [
+      {
+        name: 'e1',
+        exitCode: 0,
+        stalled: false,
+        metrics: {
+          findings: 2,
+          comments: 2,
+          nitShare: 0.5,
+          generatedPathComments: 0,
+          precision: 0.5,
+        },
+      },
+    ],
+  })
+  const text = (lines: string[]) => lines.join('\n')
+
+  it('AE2: different judge models print a notice naming both models and no deltas', () => {
+    const a = scoreboard()
+    const b = scoreboard({ judgeModel: 'openai/gpt-5.2' })
+    const lines = compareLines(a, b)
+    expect(text(lines)).toContain('not comparable: judgeModel differs')
+    expect(text(lines)).toContain('anthropic/claude-opus-5.6')
+    expect(text(lines)).toContain('openai/gpt-5.2')
+    expect(text(lines)).not.toContain('Δ')
+  })
+
+  it('rubric version, entry list, and cutoff mismatch each name the key and both values', () => {
+    expect(text(basisNotice(baseBasis, { ...baseBasis, rubricVersion: 'zzz999999999' }))).toBe(
+      'not comparable: rubricVersion differs (a=abc123def456, b=zzz999999999)',
+    )
+    expect(
+      text(basisNotice(baseBasis, { ...baseBasis, entries: ['e1', 'e2', 'e3'] })),
+    ).toBe('not comparable: entries differs (a=e1, e2, b=e1, e2, e3)')
+    expect(text(basisNotice(baseBasis, { ...baseBasis, realMinScore: 4 }))).toBe(
+      'not comparable: realMinScore differs (a=3, b=4)',
+    )
+    expect(basisNotice(baseBasis, baseBasis)).toBeNull()
+  })
+
+  it('scoreboard against legacy run prints the non-comparable notice', () => {
+    const lines = compareLines(scoreboard(), legacy())
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('not comparable: basis missing in')
+    expect(text(lines)).not.toContain('Δ')
+  })
+
+  it('legacy pair keeps the existing column set and row format', () => {
+    const lines = compareLines(legacy(), legacy())
+    expect(lines[0]).toBe(
+      'entry | Δfindings | Δcomments | Δnit% | Δgen-path | Δprecision | Δrecall | Δblk | stalled',
+    )
+    expect(lines[1]).toBe('e1 | 0 | 0 | 0.00 | 0 | 0.00 | - | - | no')
+    expect(text(lines)).not.toContain('judged')
+  })
+
+  it('provenance-only differences compare normally with judged columns', () => {
+    const a = scoreboard()
+    for (const change of [
+      { date: '2027-01-01T00:00:00.000Z' },
+      { argusVersion: 'bbb222-dirty' },
+      { corpora: 'scripts/other.json' },
+      { reviewModels: ['m2'] },
+    ]) {
+      const b = scoreboard(change)
+      expect(basisNotice(a.basis, b.basis)).toBeNull()
+      const lines = compareLines(a, b)
+      expect(lines[0]).toContain('Δjudged%')
+      expect(lines[0]).toContain('Δ$/real')
+    }
+  })
+})
+
+describe('compareLines judged deltas', () => {
+  const basis = {
+    corpora: 'scripts/eval-corpus.aacr.json',
+    entries: ['e1', 'e2'],
+    judgeModel: 'anthropic/claude-opus-5.6',
+    rubricVersion: 'abc123def456',
+    argusVersion: 'aaa111',
+    reviewModels: ['m1'],
+    realMinScore: 3,
+    date: '2026-12-28T00:00:00.000Z',
+  }
+  const metrics = {
+    findings: 2,
+    comments: 2,
+    nitShare: 0.5,
+    generatedPathComments: 0,
+    precision: 0.5,
+  }
+  const entry = (name: string, o: Record<string, unknown> = {}) => {
+    const real = typeof o.real === 'number' ? o.real : 1
+    return {
+      name,
+      health: 'ran',
+      metrics,
+      judged: 2,
+      real,
+      precision: real / 2,
+      reviewSpendUsd: 0.3,
+      judgeSpendUsd: 0.02,
+      costPerRealFinding: 0.32,
+      ...o,
+      findings:
+        o.findings ??
+        Array.from({ length: 2 }, (_, i) => ({
+          severity: 'bug',
+          category: 'correctness',
+          pathType: 'src',
+          tags: [],
+          real: i < real,
+        })),
+    }
+  }
+  const stalled = (name: string) => ({
+    name,
+    health: 'stalled',
+    metrics,
+    judged: 0,
+    real: 0,
+    precision: null,
+    reviewSpendUsd: null,
+    judgeSpendUsd: null,
+    costPerRealFinding: null,
+    findings: [],
+  })
+  const scoreboard = (e1: Record<string, unknown>, entries: unknown[]) => ({
+    schemaVersion: 1,
+    kind: 'usefulness-scoreboard',
+    tag: 't1',
+    basis,
+    entries,
+    aggregate: {},
+  })
+
+  it('shows entry judged and cost deltas with correct signs and values', () => {
+    const a = scoreboard(entry('e1'), [entry('e1'), stalled('e2')])
+    const b = scoreboard(
+      entry('e1', {
+        real: 2,
+        precision: 1,
+        reviewSpendUsd: 0.2,
+        judgeSpendUsd: 0.02,
+        costPerRealFinding: 0.11,
+      }),
+      [
+        entry('e1', {
+          real: 2,
+          precision: 1,
+          reviewSpendUsd: 0.2,
+          judgeSpendUsd: 0.02,
+          costPerRealFinding: 0.11,
+        }),
+        stalled('e2'),
+      ],
+    )
+    const lines = compareLines(a, b)
+    expect(lines[0]).toBe(
+      'entry | Δfindings | Δcomments | Δnit% | Δgen-path | Δprecision | Δrecall | Δblk | stalled' +
+        ' | Δjudged% | Δreal | Δreview$ | Δjudge$ | Δ$/real',
+    )
+    expect(lines[1]).toBe(
+      'e1 | 0 | 0 | 0.00 | 0 | 0.00 | - | - | no | +0.50 | +1 | -0.1000 | 0.0000 | -0.2100',
+    )
+  })
+
+  it('prints an aggregate block with a, b, and delta rows', () => {
+    const a = scoreboard(entry('e1'), [entry('e1'), stalled('e2')])
+    const b = scoreboard(
+      entry('e1', {
+        real: 2,
+        precision: 1,
+        reviewSpendUsd: 0.2,
+        judgeSpendUsd: 0.02,
+        costPerRealFinding: 0.11,
+      }),
+      [
+        entry('e1', {
+          real: 2,
+          precision: 1,
+          reviewSpendUsd: 0.2,
+          judgeSpendUsd: 0.02,
+          costPerRealFinding: 0.11,
+        }),
+        stalled('e2'),
+      ],
+    )
+    const lines = compareLines(a, b)
+    const tail = lines.slice(-4)
+    expect(tail[0]).toBe('aggregate | precision | real/PR | review $ | judge $ | $/real | ran | stalled')
+    expect(tail[1]).toBe('a | 0.50 | 1.00 | 0.3000 | 0.0200 | 0.3200 | 1 | 1')
+    expect(tail[2]).toBe('b | 1.00 | 2.00 | 0.2000 | 0.0200 | 0.1100 | 1 | 1')
+    expect(tail[3]).toBe('Δ | +0.50 | +1.00 | -0.1000 | 0.0000 | -0.2100 | - | -')
+  })
+
+  it('marks unknown spend and zero-judged precision as dashes', () => {
+    const unknown = entry('e1', {
+      reviewSpendUsd: null,
+      costPerRealFinding: null,
+      precision: null,
+      real: 0,
+    })
+    const a = scoreboard(entry('e1'), [entry('e1'), stalled('e2')])
+    const b = scoreboard(unknown, [unknown, stalled('e2')])
+    const lines = compareLines(a, b)
+    expect(lines[1]).toBe('e1 | 0 | 0 | 0.00 | 0 | 0.00 | - | - | no | - | -1 | - | 0.0000 | -')
+  })
+
+  it('new entry in b is reported as new entry', () => {
+    const a = scoreboard(entry('e1'), [entry('e1')])
+    const b = scoreboard(entry('e1'), [entry('e1'), entry('e2')])
+    const lines = compareLines(a, b)
+    expect(lines).toContain('e2 | new entry')
   })
 })
