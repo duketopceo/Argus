@@ -18,6 +18,11 @@
 //            docs/audits/eval/<tag|timestamp>.json + a metrics table.
 // compare: node scripts/review-eval.mjs compare runA.json runB.json
 //            prints per-metric deltas (adopt/reject evidence for later changes).
+// score:   node scripts/review-eval.mjs score --corpus c.json [--tag t]
+//            [--judge-model slug] [--cache dir]
+//            replays via run, judges every finding of every ran entry, and
+//            writes docs/audits/eval/<tag>.scoreboard.json. Requires
+//            OPENROUTER_API_KEY; a failed judge/diff writes no scoreboard.
 //
 // Env: model/provider config comes from the reviewed repo's own
 // argus-reviewer config (trusted lanes only — scheduled/CI runs classify
@@ -30,6 +35,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { fileDiff, judgeBatchChecked, loadRubric, rubricVersion } from './lib/finding-judge.mjs'
+import {
+  REAL_MIN_SCORE,
+  aggregateScoreboard,
+  buildBasis,
+  entryRecord,
+  healthClass,
+  judgedFindingRecord,
+} from './lib/usefulness-scoreboard.mjs'
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 const CLI = join(REPO_ROOT, 'dist', 'cli.js')
@@ -138,6 +153,181 @@ export function metricsFromReport(report, labels, clean) {
     m.blockingVerdict = report.verdict === 'needs_changes'
   }
   return m
+}
+
+const JUDGE_BATCH = 5
+const DEFAULT_SCORE_JUDGE_MODEL = 'anthropic/claude-opus-5.6'
+
+export const scoreboardPath = (tag) =>
+  join(REPO_ROOT, 'docs', 'audits', 'eval', `${tag}.scoreboard.json`)
+
+// The diff the reviewer actually saw: report.diffRange pins the exact
+// base/head SHAs, falling back to entry base..head merge-base.
+export function reviewedDiff(repo, entry, report) {
+  const baseSha = report?.diffRange?.baseSha || mergeBase(repo, entry.base, entry.head)
+  const headSha = report?.diffRange?.headSha || entry.head
+  if (!baseSha) throw new Error(`${entry.name}: no base sha for diff`)
+  return execFileSync('git', ['-C', repo, 'diff', baseSha, headSha], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  })
+}
+
+function findingsOf(report) {
+  return Array.isArray(report?.findings) ? report.findings : []
+}
+
+// assembleScoreboard: pure orchestration over injected judge/readers.
+export async function assembleScoreboard({
+  summary,
+  corpus,
+  rubric,
+  judgeModel,
+  judge,
+  readReport,
+  buildDiff,
+  now = () => new Date().toISOString(),
+}) {
+  const corpusByName = new Map(corpus.map((e) => [e.name, e]))
+  const entries = []
+  const reviewModels = new Set()
+  for (const r of summary.results) {
+    const health = healthClass(r)
+    if (health !== 'ran') {
+      entries.push(entryRecord({ name: r.name, health, metrics: r.metrics, judged: [] }))
+      continue
+    }
+    const entry = corpusByName.get(r.name)
+    if (!entry) throw new Error(`${r.name}: not in corpus`)
+    const report = readReport(r, entry)
+    if (!report || typeof report !== 'object') throw new Error(`${r.name}: report unavailable`)
+    const findings = findingsOf(report)
+    const judged = []
+    let spend = 0
+    let spendUnknown = false
+    if (report.model) reviewModels.add(report.model)
+    if (findings.length > 0) {
+      const diff = buildDiff(entry, report)
+      const batchable = findings.map((f, i) => ({
+        ...f,
+        id: `f${i + 1}`,
+        item: r.name,
+        diff: fileDiff(diff, f.file),
+      }))
+      for (let i = 0; i < batchable.length; i += JUDGE_BATCH) {
+        const batch = batchable.slice(i, i + JUDGE_BATCH)
+        const res = await judge(batch, { rubric, model: judgeModel })
+        const cost = res?.usage?.costUsd
+        if (typeof cost === 'number' && Number.isFinite(cost)) spend += cost
+        else spendUnknown = true
+        const verdictById = new Map((res?.findings ?? []).map((v) => [v.id, v]))
+        for (const f of batch) {
+          const verdict = verdictById.get(f.id)
+          if (!verdict) throw new Error(`${r.name}: judge returned no verdict for ${f.id}`)
+          judged.push(judgedFindingRecord(f, verdict, pathType(f.file)))
+        }
+      }
+    }
+    entries.push(
+      entryRecord({
+        name: r.name,
+        health,
+        metrics: r.metrics,
+        visionCostUsd: report.visionCostUsd,
+        costUnknown: report.costUnknown === true,
+        judged,
+        judgeSpendUsd: spendUnknown ? null : spend,
+      }),
+    )
+  }
+  const basis = buildBasis({
+    corpora: summary.corpora,
+    entries: corpus.map((e) => e.name),
+    judgeModel,
+    rubricVersion: rubricVersion(rubric),
+    argusVersion: summary.cli,
+    reviewModels: [...reviewModels],
+    realMinScore: REAL_MIN_SCORE,
+    date: now(),
+  })
+  return {
+    schemaVersion: 1,
+    kind: 'usefulness-scoreboard',
+    tag: summary.tag,
+    basis,
+    entries,
+    aggregate: aggregateScoreboard(entries),
+  }
+}
+
+// scoreWorkflow: the scoreboard file is written only after a full
+// successful assemble — a failed judge/diff leaves no partial file.
+export async function scoreWorkflow({ outPath, ...rest }) {
+  const board = await assembleScoreboard(rest)
+  const out = outPath ?? scoreboardPath(board.tag)
+  writeFileSync(out, JSON.stringify(board, null, 2))
+  return board
+}
+
+const usd = (v) => (typeof v === 'number' ? `$${v.toFixed(4)}` : '-')
+const pct = (v) => (typeof v === 'number' ? `${Math.round(v * 100)}%` : '-')
+
+function printScoreboard(board) {
+  console.log('\n| entry | health | judged | real | precision | review $ | judge $ | $/real |')
+  console.log('|---|---|---|---|---|---|---|---|')
+  for (const e of board.entries) {
+    console.log(
+      `| ${e.name} | ${e.health} | ${e.judged} | ${e.real} | ${pct(e.precision)} | ` +
+        `${usd(e.reviewSpendUsd)} | ${usd(e.judgeSpendUsd)} | ${usd(e.costPerRealFinding)} |`,
+    )
+  }
+  const a = board.aggregate
+  console.log(
+    `\naggregate: judged=${a.judged} real=${a.real} precision=${pct(a.precision)} ` +
+      `real/PR=${pct(a.realFindingsPerPr)} review=${usd(a.reviewSpendUsd)} ` +
+      `judge=${usd(a.judgeSpendUsd)} $/real=${usd(a.costPerRealFinding)}`,
+  )
+  console.log(
+    `ran=${a.ranEntries} stalled=${a.stalledEntries} skipped=${a.skippedEntries} ` +
+      `zero-finding=${a.zeroFindingEntries}` +
+      (a.unknownSpendEntries.length ? ` unknown-spend=${a.unknownSpendEntries.join(',')}` : ''),
+  )
+}
+
+async function score(corpusArg, tag, cacheArg, judgeModelArg) {
+  const apiKey = process.env.OPENROUTER_API_KEY
+  if (!apiKey) {
+    console.error('score requires OPENROUTER_API_KEY for judge calls')
+    process.exit(2)
+  }
+  if (!existsSync(CLI)) {
+    console.error('dist/cli.js missing - run npm run build first')
+    process.exit(2)
+  }
+  const corpusPath = resolve(corpusArg)
+  const cacheDir = cacheArg ?? join(tmpdir(), 'argus-eval-repos')
+  const corpus = JSON.parse(readFileSync(corpusPath, 'utf8'))
+  const judgeModel = judgeModelArg ?? process.env.JUDGE_MODEL ?? DEFAULT_SCORE_JUDGE_MODEL
+  const rubric = loadRubric()
+  const summary = await run(corpusPath, tag, cacheDir)
+  let board
+  try {
+    board = await scoreWorkflow({
+      summary: { ...summary, corpora: relative(REPO_ROOT, corpusPath) },
+      corpus,
+      rubric,
+      judgeModel,
+      judge: (batch, opts) => judgeBatchChecked(batch, { ...opts, apiKey }),
+      readReport: (r) => JSON.parse(readFileSync(resolve(REPO_ROOT, r.reportPath), 'utf8')),
+      buildDiff: (entry, report) => reviewedDiff(resolveRepo(entry, cacheDir), entry, report),
+    })
+  } catch (e) {
+    console.error(`score failed: ${e?.message ?? e}`)
+    process.exit(1)
+  }
+  const out = scoreboardPath(board.tag)
+  console.log(`\nwrote ${relative(REPO_ROOT, out)}`)
+  printScoreboard(board)
 }
 
 export const git = (cwd, args) =>
@@ -366,6 +556,7 @@ async function run(corpusPath, tag, cacheDir) {
   flush()
   console.log(`\nwrote ${out}`)
   printTable(results)
+  return { tag: summary.tag, cli: summary.cli, results }
 }
 
 // One health classifier for every table: a hard stall (nonzero exit,
@@ -450,6 +641,13 @@ if (invokedAsScript) {
       process.exit(2)
     }
     await run(resolve(corpus), arg('tag'), arg('cache', join(tmpdir(), 'argus-eval-repos')))
+  } else if (cmd === 'score') {
+    const corpus = arg('corpus')
+    if (!corpus) {
+      console.error('usage: score --corpus <file> [--tag t] [--judge-model slug] [--cache dir]')
+      process.exit(2)
+    }
+    await score(corpus, arg('tag'), arg('cache'), arg('judge-model'))
   } else if (cmd === 'compare') {
     const [a, b] = rest.filter((x) => !x.startsWith('--'))
     if (!a || !b) {
@@ -482,7 +680,7 @@ if (invokedAsScript) {
       process.exit(1)
     }
   } else {
-    console.error('usage: review-eval.mjs run|compare|tally (see header)')
+    console.error('usage: review-eval.mjs run|score|compare|tally (see header)')
     process.exit(2)
   }
 }

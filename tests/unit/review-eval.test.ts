@@ -1,6 +1,17 @@
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { describe, expect, it } from 'vitest'
 
-import { metricsFromReport } from '../../scripts/review-eval.mjs'
+import {
+  metricsFromReport,
+  reviewedDiff,
+  scoreWorkflow,
+  scoreboardPath,
+} from '../../scripts/review-eval.mjs'
 
 const report = {
   ok: true,
@@ -200,5 +211,183 @@ describe('metricsFromReport labels', () => {
     ])
     expect(m.tp).toBe(1)
     expect(m.recall).toBe(1)
+  })
+})
+
+
+describe('scoreWorkflow', () => {
+  const corpus = [{ name: 'e1' }, { name: 'e2' }, { name: 'e3' }]
+  const summary = {
+    tag: 't1',
+    cli: 'abc123',
+    corpora: 'scripts/eval-corpus.aacr.json',
+    results: [
+      { name: 'e1', exitCode: 0, stalled: false, metrics: { findings: 2 } },
+      { name: 'e2', exitCode: 2, stalled: true, metrics: { findings: 0 } },
+      { name: 'e3', exitCode: 0, stalled: false, metrics: { findings: 0 } },
+    ],
+  }
+  const reports = {
+    e1: {
+      model: 'm1',
+      visionCostUsd: 0.3,
+      findings: [
+        { file: 'src/a.ts', line: 1, severity: 'bug', category: 'correctness', message: 'one' },
+        { file: 'src/b.test.ts', line: 2, severity: 'nit', message: 'two' },
+      ],
+    },
+    e3: { model: 'm0', visionCostUsd: 0.1, findings: [] },
+  }
+  const diff = 'diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n'
+  const makeOut = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'argus-score-test-'))
+    return { dir, outPath: join(dir, 't1.scoreboard.json') }
+  }
+  const makeJudge = (calls: string[][]) => async (batch: Array<{ id: string }>) => {
+    calls.push(batch.map((b) => b.id))
+    return {
+      findings: batch.map((b, i) => ({ id: b.id, score: i === 0 ? 4 : 2, tags: ['t'], reason: 'r' })),
+      usage: { promptTokens: 1, completionTokens: 1, costUsd: 0.01 },
+      unknownIds: [],
+    }
+  }
+
+  it('judges every finding of ran entries only and writes the result file', async () => {
+    const { dir, outPath } = makeOut()
+    const calls: string[][] = []
+    const board = await scoreWorkflow({
+      summary,
+      corpus,
+      rubric: 'RUBRIC',
+      judgeModel: 'anthropic/claude-opus-5.6',
+      judge: makeJudge(calls),
+      readReport: (r: { name: string }) => reports[r.name],
+      buildDiff: () => diff,
+      outPath,
+      now: () => '2026-12-28T00:00:00.000Z',
+    })
+    expect(calls).toEqual([['f1', 'f2']])
+    expect(board.schemaVersion).toBe(1)
+    expect(board.kind).toBe('usefulness-scoreboard')
+    expect(board.tag).toBe('t1')
+    expect(board.basis).toMatchObject({
+      corpora: 'scripts/eval-corpus.aacr.json',
+      entries: ['e1', 'e2', 'e3'],
+      judgeModel: 'anthropic/claude-opus-5.6',
+      argusVersion: 'abc123',
+      reviewModels: ['m0', 'm1'],
+      realMinScore: 3,
+      date: '2026-12-28T00:00:00.000Z',
+    })
+    expect(board.basis.rubricVersion).toMatch(/^[0-9a-f]{12}$/)
+    const names = board.entries.map((e: { name: string }) => e.name)
+    expect(names).toEqual(['e1', 'e2', 'e3'])
+    const e1 = board.entries[0]
+    expect(e1.judged).toBe(2)
+    expect(e1.real).toBe(1)
+    expect(e1.findings[1].pathType).toBe('test')
+    const e2 = board.entries[1]
+    expect(e2.health).toBe('stalled')
+    expect(e2.judged).toBe(0)
+    expect(e2.findings).toEqual([])
+    const e3 = board.entries[2]
+    expect(e3.precision).toBeNull()
+    expect(board.aggregate).toMatchObject({
+      judged: 2,
+      real: 1,
+      realFindingsPerPr: 0.5,
+      ranEntries: 2,
+      stalledEntries: 1,
+      skippedEntries: 0,
+      zeroFindingEntries: 1,
+      unknownSpendEntries: [],
+    })
+    expect(board.aggregate.reviewSpendUsd).toBeCloseTo(0.4)
+    expect(board.aggregate.judgeSpendUsd).toBeCloseTo(0.01)
+    expect(board.aggregate.costPerRealFinding).toBeCloseTo(0.41)
+    expect(JSON.parse(readFileSync(outPath, 'utf8'))).toEqual(board)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('a judge failure rejects and leaves no scoreboard file', async () => {
+    const { dir, outPath } = makeOut()
+    await expect(
+      scoreWorkflow({
+        summary,
+        corpus,
+        rubric: 'RUBRIC',
+        judgeModel: 'm',
+        judge: async () => {
+          throw new Error('judge batch incomplete')
+        },
+        readReport: (r: { name: string }) => reports[r.name],
+        buildDiff: () => diff,
+        outPath,
+      }),
+    ).rejects.toThrow(/incomplete/)
+    expect(existsSync(outPath)).toBe(false)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('scoreboardPath places the result beside the run file', () => {
+    expect(scoreboardPath('my-tag')).toMatch(/docs\/audits\/eval\/my-tag\.scoreboard\.json$/)
+  })
+})
+
+describe('score command', () => {
+  it('exits 2 with a clear message when OPENROUTER_API_KEY is missing', () => {
+    const script = fileURLToPath(new URL('../../scripts/review-eval.mjs', import.meta.url))
+    const r = spawnSync(
+      process.execPath,
+      [script, 'score', '--corpus', 'scripts/eval-corpus.test-sibling.json', '--tag', 'nokey'],
+      { env: { ...process.env, OPENROUTER_API_KEY: '' }, encoding: 'utf8' },
+    )
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain('OPENROUTER_API_KEY')
+    expect(r.stderr).not.toContain('wrote')
+  })
+})
+
+describe('reviewedDiff', () => {
+  const run = (cwd: string, args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim()
+  const initRepo = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'argus-diff-test-'))
+    run(dir, ['init', '-q', '-b', 'main'])
+    run(dir, ['config', 'user.email', 't@example.com'])
+    run(dir, ['config', 'user.name', 't'])
+    writeFileSync(join(dir, 'f.txt'), 'one\n')
+    run(dir, ['add', '.'])
+    run(dir, ['commit', '-q', '-m', 'base'])
+    const base = run(dir, ['rev-parse', 'HEAD'])
+    run(dir, ['checkout', '-q', '-b', 'feature'])
+    writeFileSync(join(dir, 'f.txt'), 'two\n')
+    run(dir, ['commit', '-q', '-am', 'feature'])
+    const feat = run(dir, ['rev-parse', 'HEAD'])
+    run(dir, ['checkout', '-q', 'main'])
+    writeFileSync(join(dir, 'g.txt'), 'added\n')
+    run(dir, ['add', '.'])
+    run(dir, ['commit', '-q', '-m', 'main'])
+    const main = run(dir, ['rev-parse', 'HEAD'])
+    return { dir, base, feat, main }
+  }
+
+  it('falls back to merge-base of entry base and head when diffRange is absent', () => {
+    const { dir, feat, main } = initRepo()
+    const diff = reviewedDiff(dir, { name: 'e', base: feat, head: main }, {})
+    expect(diff).toContain('g.txt')
+    expect(diff).not.toContain('-two')
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('uses report.diffRange shas when present', () => {
+    const { dir, feat, main } = initRepo()
+    const diff = reviewedDiff(
+      dir,
+      { name: 'e', base: 'f'.repeat(40), head: 'e'.repeat(40) },
+      { diffRange: { baseSha: feat, headSha: main } },
+    )
+    expect(diff).toContain('f.txt')
+    expect(diff).toContain('-two')
+    rmSync(dir, { recursive: true, force: true })
   })
 })
