@@ -5,6 +5,7 @@ import { Message, OpenRouterClient } from '../../src/vision/openrouter.js'
 
 interface StubCall {
   body: string | undefined
+  headers: Record<string, string>
   url: string
 }
 
@@ -19,7 +20,8 @@ function makeStubFetch(responses: StubResponse[]) {
   const fn: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     const body = typeof init?.body === 'string' ? init.body : undefined
-    calls.push({ url, body })
+    const headers = (init?.headers ?? {}) as Record<string, string>
+    calls.push({ url, body, headers })
     const resp = responses[i++]
     if (!resp) throw new Error('No more stubbed responses')
     const payload = resp.body ? JSON.stringify(resp.body) : 'error'
@@ -50,6 +52,18 @@ const sampleMessage: Message = {
 describe('OpenRouterClient', () => {
   it('fails fast when OPENROUTER_API_KEY is missing', () => {
     expect(() => new OpenRouterClient({ apiKey: '' })).toThrow(/OPENROUTER_API_KEY is required/)
+  })
+
+  it('attributes requests to argus-reviewer in OpenRouter analytics', async () => {
+    const { fetch: stub, calls } = makeStubFetch([{ status: 200, body: okResponse() }])
+    const client = new OpenRouterClient({ apiKey: 'test', fetch: stub })
+
+    await client.complete({ model: 'qwen/qwen3.7-flash', messages: [sampleMessage] })
+
+    expect(calls[0].headers).toMatchObject({
+      'HTTP-Referer': 'https://github.com/duketopceo/Argus',
+      'X-Title': 'argus-reviewer',
+    })
   })
 
   it('sends the provider denylist verbatim on the request body', async () => {

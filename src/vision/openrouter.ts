@@ -517,6 +517,7 @@ export class OpenRouterClient {
     return {
       Authorization: `Bearer ${this._apiKey}`,
       'Content-Type': 'application/json',
+      'HTTP-Referer': 'https://github.com/duketopceo/Argus',
       'X-Title': 'argus-reviewer',
       'X-OpenRouter-Metadata': 'enabled',
       ...(this._extraHeaders ?? {}),
