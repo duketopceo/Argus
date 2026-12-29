@@ -65,7 +65,7 @@ jobs:
 
       - name: Run published Argus action
         id: review
-        uses: duketopceo/Argus/action@27887be6438ad284566073835939210edc4cdeb8
+        uses: duketopceo/Argus/action@a3beb8788cd8c5fe70f6154aba80287bfbd93d03
         with:
           openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
           # deepseek v4 AND v4.1 both stall on large prompts: v4.1 hung
