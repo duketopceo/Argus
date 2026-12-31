@@ -67,7 +67,8 @@ export function entryRecord({
 }
 
 const bucketize = (findings, keyOf) => {
-  const out = {}
+  // Keys come from model output: no prototype, so `constructor` is just a key.
+  const out = Object.create(null)
   for (const f of findings) {
     for (const key of new Set(keyOf(f))) {
       if (key === null || key === undefined) continue

@@ -253,3 +253,26 @@ describe('basis', () => {
     ).toEqual([])
   })
 })
+
+describe('aggregateScoreboard bucket keys from model output', () => {
+  it('counts prototype-named tags and categories', () => {
+    const names = ['constructor', 'toString', '__proto__']
+    const agg = aggregateScoreboard([
+      entryRecord({
+        name: 'e1',
+        health: 'ran',
+        metrics: {},
+        visionCostUsd: 0.1,
+        judged: names.map((n) => record({ tags: [n], category: n })),
+        judgeSpendUsd: 0.01,
+      }),
+    ])
+    const saved = JSON.parse(JSON.stringify(agg))
+    for (const buckets of [saved.byTag, saved.byCategory]) {
+      expect(Object.keys(buckets).sort()).toEqual([...names].sort())
+      for (const n of names) {
+        expect(Object.getOwnPropertyDescriptor(buckets, n)?.value).toEqual({ judged: 1, real: 1, precision: 1 })
+      }
+    }
+  })
+})

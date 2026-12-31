@@ -494,3 +494,33 @@ describe('judge response validation and deadline', () => {
     ).rejects.toThrow(/timeout|aborted/i)
   })
 })
+
+describe('spend of an attempt that returned no usage', () => {
+  const findings = ['f1', 'f2'].map((id) => ({ id, score: 4, tags: [], reason: '' }))
+  const ok = {
+    ok: true,
+    status: 200,
+    json: async () => ({
+      choices: [{ message: { content: JSON.stringify({ findings }) } }],
+      usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0.02 },
+    }),
+    text: async () => '',
+  }
+
+  it.each([
+    [
+      'a connection failure',
+      async () => {
+        throw new Error('fetch failed')
+      },
+    ],
+    ['an HTTP error', async () => ({ ok: false, status: 502, text: async () => 'bad gateway' })],
+  ])('is unknown after %s, even when the retry succeeds', async (_label, first) => {
+    let n = 0
+    const fetchImpl = async () => (++n === 1 ? first() : ok)
+    const r = await judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl })
+    expect(n).toBe(2)
+    expect(r.usage.costUsd).toBeNull()
+    expect(r.usage.promptTokens).toBe(1)
+  })
+})

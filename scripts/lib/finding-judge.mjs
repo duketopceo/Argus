@@ -161,7 +161,12 @@ export async function judgeBatchChecked(batch, opts) {
   let costUnknown = false
   const unknownIds = []
   const addUsage = (u) => {
-    if (!u) return
+    // No usage (timeout, connection failure, HTTP error) means the attempt's
+    // cost is unknown, not zero.
+    if (!u) {
+      costUnknown = true
+      return
+    }
     promptTokens += u.promptTokens ?? 0
     completionTokens += u.completionTokens ?? 0
     const cost = u.costUsd
@@ -174,7 +179,7 @@ export async function judgeBatchChecked(batch, opts) {
       r = await judgeBatch(batch, opts)
     } catch (e) {
       lastErr = e
-      // A response that arrived and was billed still carries usage on error.
+      // An error carries usage when its response arrived with some.
       addUsage(e?.usage)
       continue
     }
