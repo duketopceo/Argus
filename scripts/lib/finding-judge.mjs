@@ -51,13 +51,20 @@ export function fileDiff(diff, file) {
   return loose ? loose.slice(0, 12000) : '(file diff not found)'
 }
 
+// Covers the request and the response body; the checked judge retries once, so
+// one batch waits at most twice this.
+export const JUDGE_TIMEOUT_MS = 180_000
+
 const costOrNull = (cost) => {
   if (cost === undefined || cost === null || cost === '') return null
   const n = Number(cost)
   return Number.isFinite(n) ? n : null
 }
 
-export async function judgeBatch(batch, { rubric, model, apiKey, fetchImpl }) {
+export async function judgeBatch(
+  batch,
+  { rubric, model, apiKey, fetchImpl, timeoutMs = JUDGE_TIMEOUT_MS },
+) {
   const doFetch = fetchImpl ?? globalThis.fetch
   const findings = batch
     .map(
@@ -76,6 +83,7 @@ ${f.diff}
 
   const res = await doFetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       authorization: `Bearer ${apiKey ?? process.env.OPENROUTER_API_KEY}`,
       'content-type': 'application/json',
@@ -105,16 +113,21 @@ ${f.diff}
     completionTokens: usage.completion_tokens ?? 0,
     costUsd: costOrNull(usage.cost),
   }
+  // Usage is billed even when the content fails to parse or has the wrong
+  // shape, so every failure from here on carries it.
+  const fail = (message) => Object.assign(new Error(message), { usage: usageSummary })
   let parsed
   try {
     parsed = JSON.parse(data.choices[0].message.content)
   } catch {
-    // Usage is billed even when the content fails to parse.
-    const err = new Error('judge returned non-JSON content')
-    err.usage = usageSummary
-    throw err
+    throw fail('judge returned non-JSON content')
   }
-  const verdicts = (parsed.findings ?? []).map((jf) => ({
+  const list = parsed?.findings ?? []
+  const isObject = (v) => v !== null && typeof v === 'object'
+  if (!isObject(parsed) || !Array.isArray(list) || !list.every(isObject)) {
+    throw fail('judge returned JSON of the wrong shape')
+  }
+  const verdicts = list.map((jf) => ({
     id: jf.id,
     score: jf.score,
     tags: jf.tags ?? [],
@@ -134,6 +147,8 @@ ${f.diff}
  */
 const validScore = (score) =>
   typeof score === 'number' && Number.isFinite(score) && score >= 1 && score <= 5
+
+const validTags = (tags) => Array.isArray(tags) && tags.every((t) => typeof t === 'string')
 
 export async function judgeBatchChecked(batch, opts) {
   const want = new Set(batch.map((f) => f.id))
@@ -184,6 +199,11 @@ export async function judgeBatchChecked(batch, opts) {
     const badScore = r.findings.find((jf) => want.has(jf.id) && !validScore(jf.score))
     if (badScore) {
       lastErr = new Error(`judge batch invalid score for ${badScore.id}: ${JSON.stringify(badScore.score)}`)
+      continue
+    }
+    const badTags = r.findings.find((jf) => want.has(jf.id) && !validTags(jf.tags))
+    if (badTags) {
+      lastErr = new Error(`judge batch invalid tags for ${badTags.id}: ${JSON.stringify(badTags.tags)}`)
       continue
     }
     return {

@@ -318,6 +318,27 @@ describe('scoreWorkflow', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  it('records a did-not-run review as stalled, not as a clean completed one', async () => {
+    const { dir, outPath } = makeOut()
+    const board = await scoreWorkflow({
+      summary,
+      corpus,
+      rubric: 'RUBRIC',
+      judgeModel: 'm',
+      judge: makeJudge([]),
+      readReport: (r: { name: string }) =>
+        r.name === 'e3'
+          ? { ...reports.e3, outcome: { outcome: 'did-not-run', cause: 'runtime error' } }
+          : reports.e1,
+      buildDiff: () => diff,
+      outPath,
+    })
+    expect(board.entries.find((e: { name: string }) => e.name === 'e3')?.health).toBe('stalled')
+    expect(board.aggregate.ranEntries).toBe(1)
+    expect(board.aggregate.stalledEntries).toBe(2)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
   it('a judge failure rejects and leaves no scoreboard file', async () => {
     const { dir, outPath } = makeOut()
     await expect(
@@ -738,6 +759,14 @@ describe('compareLines judged deltas', () => {
     expect(lines[1]).toBe(
       'e1 | 0 | 0 | 0.00 | 0 | 0.00 | - | - | no | +0.50 | +1 | -0.1000 | 0.0000 | -0.2100',
     )
+  })
+
+  it('withholds judged deltas when an entry completed in only one run', () => {
+    const a = scoreboard(entry('e1'), [entry('e1'), entry('e2', { real: 2, precision: 1 })])
+    const b = scoreboard(entry('e1'), [entry('e1'), stalled('e2')])
+    const lines = compareLines(a, b)
+    expect(lines[2]).toMatch(/^e2 \|.*\| yes \| - \| - \| - \| - \| -$/)
+    expect(lines.at(-1)).toBe('Δ | not comparable: completed entry sets differ')
   })
 
   it('prints an aggregate block with a, b, and delta rows', () => {

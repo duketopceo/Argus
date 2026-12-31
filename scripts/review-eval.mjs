@@ -221,6 +221,14 @@ async function assembleScoreboard({
     if (!entry) throw new Error(`${r.name}: not in corpus`)
     const report = readReport(r, entry)
     if (!report || typeof report !== 'object') throw new Error(`${r.name}: report unavailable`)
+    // code-review exits 0 on a budget stop or an invalid model response; such
+    // a review is incomplete, so it must not count as a clean completed one.
+    if (report.outcome?.outcome === 'did-not-run') {
+      entries.push(
+        entryRecord({ name: r.name, health: 'stalled', metrics: r.metrics, judged: [] }),
+      )
+      continue
+    }
     const findings = findingsOf(report)
     const judged = []
     let spend = 0
@@ -694,12 +702,15 @@ export function compareLines(aFile, bFile, names) {
       `${m1.precision !== undefined && m0.precision !== undefined ? d('precision') : '-'} | ` +
       `${m1.recall !== undefined && m0.recall !== undefined ? d('recall') : '-'} | ${blkDelta} | ${stalled}`
     if (judgedMode) {
+      // A stalled or skipped row stores zeros and nulls, not observations.
+      const both = rowHealth(prev) === 'no' && stalled === 'no'
+      const judgedDelta = (k, digits) => (both ? delta(prev[k], r[k], digits) : '-')
       line +=
-        ` | ${delta(prev.precision, r.precision, 2)}` +
-        ` | ${delta(prev.real, r.real, 0)}` +
-        ` | ${delta(prev.reviewSpendUsd, r.reviewSpendUsd, 4)}` +
-        ` | ${delta(prev.judgeSpendUsd, r.judgeSpendUsd, 4)}` +
-        ` | ${delta(prev.costPerRealFinding, r.costPerRealFinding, 4)}`
+        ` | ${judgedDelta('precision', 2)}` +
+        ` | ${judgedDelta('real', 0)}` +
+        ` | ${judgedDelta('reviewSpendUsd', 4)}` +
+        ` | ${judgedDelta('judgeSpendUsd', 4)}` +
+        ` | ${judgedDelta('costPerRealFinding', 4)}`
     }
     lines.push(line)
   }
@@ -713,13 +724,21 @@ export function compareLines(aFile, bFile, names) {
     lines.push('aggregate | precision | real/PR | review $ | judge $ | $/real | ran | stalled')
     lines.push(aggRow('a', ag0))
     lines.push(aggRow('b', ag1))
-    lines.push(
-      `Δ | ${delta(ag0.precision, ag1.precision, 2)} | ` +
-        `${delta(ag0.realFindingsPerPr, ag1.realFindingsPerPr, 2)} | ` +
-        `${delta(ag0.reviewSpendUsd, ag1.reviewSpendUsd, 4)} | ` +
-        `${delta(ag0.judgeSpendUsd, ag1.judgeSpendUsd, 4)} | ` +
-        `${delta(ag0.costPerRealFinding, ag1.costPerRealFinding, 4)} | - | -`,
-    )
+    // Aggregates only cover completed entries, so a delta between different
+    // completed sets would compare different PRs.
+    const completed = (rows) =>
+      JSON.stringify(rows.filter((r) => r.health === 'ran').map((r) => r.name).sort())
+    if (completed(aRows) !== completed(bRows)) {
+      lines.push('Δ | not comparable: completed entry sets differ')
+    } else {
+      lines.push(
+        `Δ | ${delta(ag0.precision, ag1.precision, 2)} | ` +
+          `${delta(ag0.realFindingsPerPr, ag1.realFindingsPerPr, 2)} | ` +
+          `${delta(ag0.reviewSpendUsd, ag1.reviewSpendUsd, 4)} | ` +
+          `${delta(ag0.judgeSpendUsd, ag1.judgeSpendUsd, 4)} | ` +
+          `${delta(ag0.costPerRealFinding, ag1.costPerRealFinding, 4)} | - | -`,
+      )
+    }
   }
   return lines
 }

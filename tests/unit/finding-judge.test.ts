@@ -452,3 +452,45 @@ describe('judgeBatchChecked', () => {
     expect(r.unknownIds).toEqual(['x9'])
   })
 })
+
+describe('judge response validation and deadline', () => {
+  const good = ['f1', 'f2'].map((id) => ({ id, score: 4, tags: ['real'], reason: '' }))
+  const respond = (content: unknown, cost: number) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      choices: [{ message: { content: JSON.stringify(content) } }],
+      usage: { prompt_tokens: 1, completion_tokens: 1, cost },
+    }),
+    text: async () => '',
+  })
+  const sequence = (first: unknown) => {
+    let n = 0
+    return async () => (++n === 1 ? respond(first, 0.05) : respond({ findings: good }, 0.02))
+  }
+
+  it.each([
+    ['null content', null],
+    ['findings not an array', { findings: {} }],
+    ['a null finding', { findings: [null] }],
+    ['string tags', { findings: good.map((f) => ({ ...f, tags: 'real' })) }],
+  ])('retries %s and keeps the billed usage', async (_label, first) => {
+    const r = await judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: sequence(first) })
+    expect(r.findings).toHaveLength(2)
+    expect(r.usage.costUsd).toBeCloseTo(0.07)
+  })
+
+  it('aborts a request that never settles', async () => {
+    const hang = (_url: string, init: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        const keepAlive = setTimeout(() => reject(new Error('no abort')), 5_000)
+        init.signal.addEventListener('abort', () => {
+          clearTimeout(keepAlive)
+          reject(init.signal.reason)
+        })
+      })
+    await expect(
+      judgeBatchChecked(batch, { rubric: 'r', model: 'm', apiKey: 'k', fetchImpl: hang, timeoutMs: 20 }),
+    ).rejects.toThrow(/timeout|aborted/i)
+  })
+})
