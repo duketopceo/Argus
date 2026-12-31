@@ -273,6 +273,7 @@ export class DecisionClient {
           headers: {
             Authorization: `Bearer ${this._apiKey}`,
             'Content-Type': 'application/json',
+            'HTTP-Referer': 'https://github.com/duketopceo/Argus',
             'X-Title': 'argus-reviewer',
           },
           body: JSON.stringify(body),
