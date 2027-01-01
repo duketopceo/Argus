@@ -38,7 +38,7 @@ runs on Node 22 and 24. `consumer-smoke.yml` additionally runs on PRs touching
   to `action/parity.cjs` — after touching `src/report/` or
   `src/review/inline.ts`, run `npm run build:parity` and commit it.
 - **Two "eval" surfaces exist.** `evals/` (`npm run eval`) is the
-  judge-scored quality suite; `scripts/review-eval.mjs run|compare|tally`
+  judge-scored quality suite; `scripts/review-eval.mjs run|score|compare|tally`
   is the offline corpus-replay harness (`eval-corpus.*.json` →
   `docs/audits/eval/`). They are not interchangeable.
 - **Tests are `tests/**/*.test.ts` only** (`vitest.config.ts`), with
