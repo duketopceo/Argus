@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -247,7 +247,9 @@ describe('scoreWorkflow', () => {
     },
     e3: { model: 'm0', visionCostUsd: 0.1, findings: [] },
   }
-  const diff = 'diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n'
+  const diff = ['src/a.ts', 'src/b.test.ts']
+    .map((f) => `diff --git a/${f} b/${f}\n@@ -1 +1 @@\n-x\n+y\n`)
+    .join('')
   const makeOut = () => {
     const dir = mkdtempSync(join(tmpdir(), 'argus-score-test-'))
     return { dir, outPath: join(dir, 't1.scoreboard.json') }
@@ -336,6 +338,26 @@ describe('scoreWorkflow', () => {
     expect(board.entries.find((e: { name: string }) => e.name === 'e3')?.health).toBe('stalled')
     expect(board.aggregate.ranEntries).toBe(1)
     expect(board.aggregate.stalledEntries).toBe(2)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('refuses to judge or save when a reviewed file has no diff', async () => {
+    const { dir, outPath } = makeOut()
+    const calls: string[][] = []
+    await expect(
+      scoreWorkflow({
+        summary,
+        corpus,
+        rubric: 'RUBRIC',
+        judgeModel: 'm',
+        judge: makeJudge(calls),
+        readReport: (r: { name: string }) => reports[r.name],
+        buildDiff: () => 'diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-x\n+y\n',
+        outPath,
+      }),
+    ).rejects.toThrow('e1: no diff for reviewed file(s) src/b.test.ts; not judging')
+    expect(calls).toEqual([])
+    expect(existsSync(outPath)).toBe(false)
     rmSync(dir, { recursive: true, force: true })
   })
 
@@ -536,6 +558,47 @@ describe('reviewedDiff', () => {
     const diff = reviewedDiff(dir, { name: 'e', base: feat, head: main }, { diffRange: { baseSha: feat, headSha: main } })
     expect(diff).toContain('diff --git a/f.txt b/f.txt')
     rmSync(dir, { recursive: true, force: true })
+  })
+
+  it.each([
+    // info/attributes outranks --attr-source, so only --no-textconv covers it.
+    ['a textconv driver', '.git/info/attributes', '*.txt diff=probe\n'],
+    ['a -diff attribute', '.gitattributes', '*.txt -diff\n'],
+  ])('keeps the text diff despite %s in the local checkout', (_label, path, attributes) => {
+    const { dir, base, feat } = initRepo()
+    try {
+      run(dir, ['config', 'diff.probe.textconv', 'true'])
+      mkdirSync(join(dir, '.git', 'info'), { recursive: true })
+      writeFileSync(join(dir, path), attributes)
+      const diff = reviewedDiff(dir, { name: 'e', base, head: feat }, {})
+      expect(fileDiff(diff, 'f.txt')).toContain('+two')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a section for binary, mode-only, rename-only and deleted files', () => {
+    const { dir } = initRepo()
+    try {
+      for (const name of ['mode.sh', 'old.txt', 'gone.txt']) writeFileSync(join(dir, name), `${name}\n`)
+      run(dir, ['add', '.'])
+      run(dir, ['commit', '-q', '-m', 'before'])
+      const base = run(dir, ['rev-parse', 'HEAD'])
+      writeFileSync(join(dir, 'blob.bin'), Buffer.from([0, 1, 2, 0]))
+      run(dir, ['add', 'blob.bin'])
+      run(dir, ['update-index', '--chmod=+x', 'mode.sh'])
+      run(dir, ['mv', 'old.txt', 'new.txt'])
+      run(dir, ['rm', '-q', 'gone.txt'])
+      run(dir, ['commit', '-q', '-m', 'after'])
+      const head = run(dir, ['rev-parse', 'HEAD'])
+      const diff = reviewedDiff(dir, { name: 'e', base, head }, { diffRange: { baseSha: base, headSha: head } })
+      expect(fileDiff(diff, 'blob.bin')).toContain('Binary files')
+      expect(fileDiff(diff, 'mode.sh')).toContain('new mode 100755')
+      expect(fileDiff(diff, 'new.txt')).toContain('rename from old.txt')
+      expect(fileDiff(diff, 'gone.txt')).toContain('deleted file mode')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('diffBuilder reads the diff from the entry repo in the cache dir', () => {

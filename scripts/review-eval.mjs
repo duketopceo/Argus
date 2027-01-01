@@ -36,7 +36,7 @@ import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { fileDiff, judgeBatchChecked, loadRubric, rubricVersion } from './lib/finding-judge.mjs'
+import { NO_FILE_DIFF, fileDiff, judgeBatchChecked, loadRubric, rubricVersion } from './lib/finding-judge.mjs'
 import {
   REAL_MIN_SCORE,
   aggregateScoreboard,
@@ -170,16 +170,22 @@ export function reviewedDiff(repo, entry, report) {
   if (!baseSha) throw new Error(`${entry.name}: no base sha for diff`)
   // Pin the diff format: fileDiff matches `diff --git a/<file> b/<file>`,
   // which operator configs (diff.noprefix, diff.mnemonicprefix,
-  // diff.external) otherwise change or replace.
+  // diff.external) otherwise change or replace. Local attributes and textconv
+  // drivers can also empty a text diff, so attributes come from the reviewed
+  // commit (git >= 2.41) and textconv is off.
   return execFileSync(
     'git',
     [
       '-C',
       repo,
+      `--attr-source=${headSha}`,
       '-c',
       'core.quotePath=false',
+      '-c',
+      'core.attributesFile=/dev/null',
       'diff',
       '--no-ext-diff',
+      '--no-textconv',
       '--no-color',
       '--src-prefix=a/',
       '--dst-prefix=b/',
@@ -242,6 +248,13 @@ async function assembleScoreboard({
         item: r.name,
         diff: fileDiff(diff, f.file),
       }))
+      // Binary, mode-only, rename-only and deleted files all have a
+      // `diff --git` section and are judged from it. No section at all means
+      // the judge would score code it never saw.
+      const unseen = [...new Set(batchable.filter((f) => f.diff === NO_FILE_DIFF).map((f) => f.file))]
+      if (unseen.length > 0) {
+        throw new Error(`${r.name}: no diff for reviewed file(s) ${unseen.join(', ')}; not judging`)
+      }
       for (let i = 0; i < batchable.length; i += JUDGE_BATCH) {
         const batch = batchable.slice(i, i + JUDGE_BATCH)
         const res = await judge(batch, { rubric, model: judgeModel })

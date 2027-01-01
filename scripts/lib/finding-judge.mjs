@@ -35,6 +35,8 @@ const headerLine = (section) => {
   return nl === -1 ? section : section.slice(0, nl)
 }
 
+export const NO_FILE_DIFF = '(file diff not found)'
+
 export function fileDiff(diff, file) {
   // Extract the `diff --git` section for one file from a unified diff.
   const sections = diff.split(/(?=^diff --git )/m)
@@ -48,7 +50,7 @@ export function fileDiff(diff, file) {
     const header = headerLine(s)
     return header.endsWith(` b/${file}`) || header.endsWith(` "b/${file}"`)
   })
-  return loose ? loose.slice(0, 12000) : '(file diff not found)'
+  return loose ? loose.slice(0, 12000) : NO_FILE_DIFF
 }
 
 // Covers the request and the response body; the checked judge retries once, so
